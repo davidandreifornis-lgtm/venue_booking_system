@@ -36,6 +36,17 @@ const NAV = {
     { section: 'Account' },
     { href: 'notifications.html', label: 'Notifications', icon: 'bell' },
   ],
+  FinalValidator: [
+    { section: 'Overview' },
+    { href: 'hr-dashboard.html', label: 'Dashboard', icon: 'dash' },
+    { href: 'pending-requests.html', label: 'Pending Decisions', icon: 'inbox' },
+    { href: 'all-bookings.html', label: 'All Bookings', icon: 'list' },
+    { href: 'calendar.html', label: 'Calendar', icon: 'cal' },
+    { href: 'venue-availability.html', label: 'Venue Availability', icon: 'map' },
+    { href: 'reports.html', label: 'Reports', icon: 'activity' },
+    { section: 'Account' },
+    { href: 'notifications.html', label: 'Notifications', icon: 'bell' },
+  ],
   Administrator: [
     { section: 'Overview' },
     { href: 'admin-dashboard.html', label: 'Dashboard', icon: 'dash' },

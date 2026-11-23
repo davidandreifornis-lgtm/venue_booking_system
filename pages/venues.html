@@ -64,9 +64,9 @@
 
   <script type="module">
     import '../js/app.js';
-    import { getVenues, createVenue, updateVenue, deactivateVenue } from '../js/api.js';
+    import { getVenues, createVenue, updateVenue, deactivateVenue, getVenueHours, setVenueHours, getVenueBlackouts, addVenueBlackout, deleteBlackout } from '../js/api.js';
     import { dataTable } from '../components/data-table.js';
-    import { formModal, confirm } from '../components/modal.js';
+    import { formModal, openModal, closeModal, confirm } from '../components/modal.js';
     import { toast } from '../components/toast.js';
     import { escapeHtml } from '../js/utils.js';
 
@@ -86,10 +86,16 @@
               key: 'actions',
               label: 'Actions',
               sortable: false,
-              render: (r) => `
-                <button type="button" class="text-accent hover:underline text-sm mr-2 btn-edit" data-id="${escapeHtml(r.id)}">Edit</button>
-                <button type="button" class="text-clay hover:underline text-sm btn-deact" data-id="${escapeHtml(r.id)}">Deactivate</button>
-              `,
+             render: (r) => {
+  const id = escapeHtml(String(r.id ?? ''));
+  const name = escapeHtml(String(r.name ?? ''));
+
+return [
+    '<button type="button" class="text-accent hover:underline text-sm mr-2 btn-edit" data-id="' + id + '">Edit</button>',
+    '<button type="button" class="text-accent hover:underline text-sm mr-2 btn-schedule" data-id="' + id + '" data-name="' + name + '">Hours</button>',
+    '<button type="button" class="text-clay hover:underline text-sm btn-deact" data-id="' + id + '">Deactivate</button>'
+  ].join('');
+},
             },
           ],
           rows: list,
@@ -121,6 +127,14 @@
             }
           });
         });
+
+        el.querySelectorAll('.btn-schedule').forEach((btn) => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            openSchedule(btn.dataset.id, btn.dataset.name || '');
+          });
+        });
+
       } catch {
         dataTable({
           container: el,
@@ -130,6 +144,94 @@
         });
         toast('Unable to load venues. Backend not connected yet.', 'error');
       }
+    }
+
+
+    async function openSchedule(venueId, venueName) {
+      let hours = [];
+      let blackouts = [];
+      try {
+        const h = await getVenueHours(venueId);
+        hours = h?.hours || h?.days || (Array.isArray(h) ? h : []);
+      } catch (_) {}
+      try {
+        const b = await getVenueBlackouts(venueId);
+        blackouts = b?.blackouts || (Array.isArray(b) ? b : []);
+      } catch (_) {}
+      const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+      const byDow = new Map((hours || []).map((x) => [Number(x.dayOfWeek ?? x.dow ?? x.day), x]));
+      const rows = dayNames.map((name, i) => {
+        const row = byDow.get(i) || {};
+        const closed = row.isClosed || row.closed ? 'checked' : '';
+        const open = escapeHtml(row.openTime || row.opens || '08:00');
+        const close = escapeHtml(row.closeTime || row.closes || '17:00');
+        return `<tr>
+          <td class="pr-2 py-1">${name}</td>
+          <td class="pr-2 py-1"><input type="time" data-dow="${i}" data-k="open" value="${open}" class="border border-rule rounded-sm px-1 py-0.5 text-xs" /></td>
+          <td class="pr-2 py-1"><input type="time" data-dow="${i}" data-k="close" value="${close}" class="border border-rule rounded-sm px-1 py-0.5 text-xs" /></td>
+          <td class="py-1"><label class="text-xs"><input type="checkbox" data-dow="${i}" data-k="closed" ${closed} /> Closed</label></td>
+        </tr>`;
+      }).join('');
+      const boList = (blackouts || []).map((b) => `
+        <li class="flex justify-between gap-2 text-sm border-b border-rule py-1">
+          <span>${escapeHtml(String(b.startAt || b.startDate || b.start || '') + ' → ' + String(b.endAt || b.endDate || b.end || ''))}${b.reason ? ' — ' + escapeHtml(b.reason) : ''}</span>
+          <button type="button" class="text-clay text-xs btn-del-bo" data-id="${b.id || b.blackoutId}">Remove</button>
+        </li>`).join('') || '<li class="text-xs text-muted">No blackouts</li>';
+
+      const bodyHtml = `
+        <p class="text-sm text-muted mb-3">Operating hours for <strong>${escapeHtml(venueName)}</strong>. Leave as default if unset.</p>
+        <table class="w-full text-sm mb-4"><thead><tr><th class="text-left">Day</th><th class="text-left">Open</th><th class="text-left">Close</th><th></th></tr></thead><tbody>${rows}</tbody></table>
+        <div class="flex justify-end mb-6"><button type="button" id="vh-save" class="px-3 py-1.5 text-sm bg-accent text-paper rounded-sm">Save hours</button></div>
+        <h4 class="text-sm font-medium mb-2">Blackout periods</h4>
+        <ul id="bo-list" class="mb-3">${boList}</ul>
+        <div class="grid grid-cols-2 gap-2 mb-2">
+          <input type="date" id="bo-start" class="border border-rule rounded-sm px-2 py-1 text-sm" />
+          <input type="date" id="bo-end" class="border border-rule rounded-sm px-2 py-1 text-sm" />
+        </div>
+        <input type="text" id="bo-reason" placeholder="Reason (optional)" class="w-full border border-rule rounded-sm px-2 py-1 text-sm mb-2" />
+        <button type="button" id="bo-add" class="px-3 py-1.5 text-sm border border-rule rounded-sm">Add blackout</button>
+      `;
+      const el = openModal({ title: 'Venue schedule', bodyHtml, wide: true });
+      el.querySelector('#vh-save')?.addEventListener('click', async () => {
+        const payload = dayNames.map((_, i) => {
+          const open = el.querySelector(`input[data-dow="${i}"][data-k="open"]`)?.value || '08:00';
+          const close = el.querySelector(`input[data-dow="${i}"][data-k="close"]`)?.value || '17:00';
+          const closed = el.querySelector(`input[data-dow="${i}"][data-k="closed"]`)?.checked;
+          return { dayOfWeek: i, openTime: open, closeTime: close, isClosed: !!closed };
+        });
+        try {
+          await setVenueHours(venueId, payload);
+          toast('Hours saved.', 'success');
+        } catch (e) {
+          toast(e.message || 'Could not save hours.', 'error');
+        }
+      });
+      el.querySelector('#bo-add')?.addEventListener('click', async () => {
+        const start = el.querySelector('#bo-start')?.value;
+        const end = el.querySelector('#bo-end')?.value;
+        const reason = el.querySelector('#bo-reason')?.value || '';
+        if (!start || !end) { toast('Start and end dates are required.', 'error'); return; }
+        try {
+          await addVenueBlackout(venueId, { startAt: start + ' 00:00:00', endAt: end + ' 23:59:59', reason });
+          toast('Blackout added.', 'success');
+          closeModal();
+          openSchedule(venueId, venueName);
+        } catch (e) {
+          toast(e.message || 'Could not add blackout.', 'error');
+        }
+      });
+      el.querySelectorAll('.btn-del-bo').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          try {
+            await deleteBlackout(btn.dataset.id);
+            toast('Blackout removed.', 'success');
+            closeModal();
+            openSchedule(venueId, venueName);
+          } catch (e) {
+            toast(e.message || 'Could not remove.', 'error');
+          }
+        });
+      });
     }
 
     async function openEdit(venue) {

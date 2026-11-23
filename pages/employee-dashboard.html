@@ -79,7 +79,7 @@
           columns: [
             { key: 'ref', label: 'Reference', render: (r) => r.ref || r.id || '—' },
             { key: 'venue', label: 'Venue', render: (r) => r.venueName || r.venue || '—' },
-            { key: 'date', label: 'Date', render: (r) => formatDate(r.date) },
+            { key: 'date', label: 'Date', render: (r) => formatDateShort(r.date) },
             { key: 'status', label: 'Status', render: (r) => statusBadge(r), sortable: false },
           ],
           rows: list.slice(0, 10),
@@ -100,7 +100,7 @@
           </tr></thead><tbody>
             ${up.map((b) => `<tr class="clickable" onclick="location.href='booking-details.html?id=${encodeURIComponent(b.id)}'">
               <td>${escapeHtml(b.venueName || b.venue || '—')}</td>
-              <td>${formatDate(b.date)}</td>
+              <td>${formatDateShort(b.date)}</td>
               <td>${formatTime(b.startTime)}</td>
               <td>${escapeHtml(b.purpose || '—')}</td>
             </tr>`).join('')}

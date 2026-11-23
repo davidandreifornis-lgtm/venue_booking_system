@@ -13,9 +13,20 @@ export function formatDate(value, opts = {}) {
   if (!value) return '—';
   const d = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(d.getTime())) return '—';
-  const defaults = { year: 'numeric', month: 'short', day: 'numeric' };
+  // Prefer a clear, full calendar label: "Wednesday, November 18, 2025"
+  const defaults = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
   // A bare calendar date (YYYY-MM-DD, e.g. a booking date) is parsed as UTC midnight: format it as UTC so it can never
   // slip to the previous day on a device west of UTC.
+  const dateOnly = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
+  return d.toLocaleDateString('en-US', { ...defaults, ...(dateOnly ? { timeZone: 'UTC' } : {}), ...opts });
+}
+
+/** Short calendar date for dense tables: "Nov 18, 2025" */
+export function formatDateShort(value, opts = {}) {
+  if (!value) return '—';
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) return '—';
+  const defaults = { year: 'numeric', month: 'short', day: 'numeric' };
   const dateOnly = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
   return d.toLocaleDateString('en-US', { ...defaults, ...(dateOnly ? { timeZone: 'UTC' } : {}), ...opts });
 }
@@ -49,13 +60,60 @@ export function formatTime(value) {
   return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 }
 
+/** Minutes between two HH:MM / HH:MM:SS strings. Returns null if invalid. */
+export function durationMinutes(startTime, endTime) {
+  if (!startTime || !endTime) return null;
+  const toMin = (t) => {
+    const parts = String(t).split(':').map(Number);
+    if (parts.length < 2 || parts.some((n) => Number.isNaN(n))) return null;
+    return parts[0] * 60 + parts[1];
+  };
+  const s = toMin(startTime);
+  const e = toMin(endTime);
+  if (s == null || e == null || e <= s) return null;
+  return e - s;
+}
+
+/** Human duration: "4 hours", "1 hour 30 minutes", "45 minutes" */
+export function formatDuration(startTime, endTime) {
+  const mins = durationMinutes(startTime, endTime);
+  if (mins == null) return '';
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  const parts = [];
+  if (h) parts.push(`${h} hour${h === 1 ? '' : 's'}`);
+  if (m) parts.push(`${m} minute${m === 1 ? '' : 's'}`);
+  return parts.join(' ') || '0 minutes';
+}
+
+/**
+ * Full schedule line for a booking:
+ * "Wednesday, November 18, 2025 · 10:00 AM – 2:00 PM (4 hours)"
+ */
+export function formatSchedule(date, startTime, endTime) {
+  const d = formatDate(date);
+  const start = formatTime(startTime);
+  const end = formatTime(endTime);
+  if (d === '—' && start === '—' && end === '—') return '—';
+  const dur = formatDuration(startTime, endTime);
+  const timePart = start !== '—' || end !== '—' ? `${start} – ${end}` : '—';
+  if (d === '—') return dur ? `${timePart} (${dur})` : timePart;
+  return dur ? `${d} · ${timePart} (${dur})` : `${d} · ${timePart}`;
+}
+
 export function formatDateTime(value) {
   if (!value) return '—';
   const d = parseServerTimestamp(value);
   if (Number.isNaN(d.getTime())) return '—';
-  const date = d.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric', timeZone: APP_TIMEZONE });
+  const date = d.toLocaleDateString('en-US', {
+    weekday: 'short',
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    timeZone: APP_TIMEZONE,
+  });
   const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: APP_TIMEZONE });
-  return `${date} ${time}`;
+  return `${date} · ${time}`;
 }
 
 /**

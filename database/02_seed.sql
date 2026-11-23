@@ -22,7 +22,8 @@ USING (VALUES
   (1, N'Employee',      N'Employee'),
   (2, N'Manager',       N'Manager'),
   (3, N'HR',            N'HR'),
-  (4, N'Administrator', N'Administrator')
+  (4, N'Administrator', N'Administrator'),
+  (5, N'FinalValidator', N'Final Validator')
 ) AS s (RoleId, RoleCode, RoleName)
 ON t.RoleId = s.RoleId
 WHEN NOT MATCHED THEN

@@ -26,7 +26,7 @@
     import { getBookings } from '../js/api.js';
     import { dataTable } from '../components/data-table.js';
     import { statusBadge } from '../components/status-badge.js';
-    import { formatDate, formatTime } from '../js/utils.js';
+    import { formatDate, formatDateShort, formatTime } from '../js/utils.js';
 
     window.__pageInit = async function () {
       const el = document.getElementById('requests-table');
@@ -38,7 +38,7 @@
           columns: [
             { key: 'ref', label: 'Reference', render: (r) => r.ref || r.id || '—' },
             { key: 'venue', label: 'Venue', render: (r) => r.venueName || r.venue || '—' },
-            { key: 'date', label: 'Date', render: (r) => formatDate(r.date) },
+            { key: 'date', label: 'Date', render: (r) => formatDateShort(r.date) },
             { key: 'time', label: 'Time', render: (r) => `${formatTime(r.startTime)} – ${formatTime(r.endTime)}`, sortable: false },
             { key: 'status', label: 'Status', render: (r) => statusBadge(r), sortable: false },
           ],

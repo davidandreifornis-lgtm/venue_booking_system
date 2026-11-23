@@ -74,7 +74,7 @@ export function validateBookingForm(fields) {
     ['purpose', 'Purpose'],
     ['eventType', 'Event type'],
     ['attendees', 'Number of attendees'],
-    ['departmentManagerId', 'Department manager'],
+    ['departmentId', 'Department'],
   ];
   for (const [key, label] of checks) {
     const err = required(fields[key], label);

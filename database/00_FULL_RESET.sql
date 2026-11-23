@@ -370,7 +370,8 @@ INSERT INTO dbo.Roles (RoleId, RoleCode, RoleName) VALUES
   (1, N'Employee',      N'Employee'),
   (2, N'Manager',       N'Manager'),
   (3, N'HR',            N'HR'),
-  (4, N'Administrator', N'Administrator');
+  (4, N'Administrator', N'Administrator'),
+  (5, N'FinalValidator', N'Final Validator');
 
 INSERT INTO dbo.Settings (SettingKey, SettingValue, Description) VALUES
   (N'min_duration_minutes',       N'30',     N'Minimum booking duration (minutes)'),
@@ -447,6 +448,7 @@ INSERT INTO dbo.RequirementOptions (Name, Description, MaxQuantity, SortOrder, T
 INSERT INTO dbo.ApprovalRules (Name, RoleCode, Stage, DepartmentId, SortOrder) VALUES
   (N'Manager validates department requests', N'Manager',       N'Pending Manager Validation', NULL, 10),
   (N'HR decides after manager',              N'HR',            N'Pending HR Decision',        NULL, 20),
+  (N'Final Validator decides after manager', N'FinalValidator', N'Pending HR Decision',        NULL, 20),
   (N'Admin can decide any stage',            N'Administrator', N'Pending Manager Validation', NULL, 5),
   (N'Admin can decide any stage',            N'Administrator', N'Pending HR Decision',        NULL, 5);
 

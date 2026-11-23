@@ -3,7 +3,7 @@
  * Uses backend/api/index.php?r=/path so NO mod_rewrite is required.
  */
 
-const API_ENTRY = '/venue_booking_system/backend/api/index.php';
+export const API_ENTRY = '/venue_booking_system/backend/api/index.php';
 
 async function request(method, path, body = null) {
   // Split path and its query string (e.g. /bookings?status=Approved)
@@ -125,6 +125,59 @@ export function getReport(name, params = {}) {
   return request('GET', `/reports/${name}${qs ? `?${qs}` : ''}`);
 }
 
+export function getReportOverview(params = {}) {
+  const q = new URLSearchParams(params).toString();
+  return request('GET', `/reports/overview${q ? `?${q}` : ''}`);
+}
+
+/** Download PDF report (uses session cookie). */
+export async function downloadReportPdf(params = {}) {
+  const q = new URLSearchParams(params).toString();
+  const url = `${API_ENTRY}?r=${encodeURIComponent('/reports/export-pdf')}${q ? '&' + q : ''}`;
+  const res = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/pdf' } });
+  if (!res.ok) {
+    let message = `PDF export failed (${res.status})`;
+    try {
+      const data = await res.json();
+      if (data?.message) message = data.message;
+    } catch (_) {}
+    throw new Error(message);
+  }
+  const blob = await res.blob();
+  const a = document.createElement('a');
+  const objectUrl = URL.createObjectURL(blob);
+  a.href = objectUrl;
+  a.download = `venue-report-${params.from || 'from'}_to_${params.to || 'to'}.pdf`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(objectUrl);
+}
+
+export function getVenueHours(id) {
+  return request('GET', `/venues/${id}/hours`);
+}
+export function setVenueHours(id, hours) {
+  return request('PUT', `/venues/${id}/hours`, { hours });
+}
+export function getVenueBlackouts(id, params = {}) {
+  const q = new URLSearchParams(params).toString();
+  return request('GET', `/venues/${id}/blackouts${q ? `?${q}` : ''}`);
+}
+export function addVenueBlackout(id, payload) {
+  return request('POST', `/venues/${id}/blackouts`, payload);
+}
+export function deleteBlackout(id) {
+  return request('DELETE', `/blackouts/${id}`);
+}
+export function runSlaJobs() {
+  return request('POST', '/bookings/run-sla-jobs', {});
+}
+export function getBookingQueue(id) {
+  return request('GET', `/bookings/${id}/queue`);
+}
+
+
 /** Where a request stands in HR's first-come queue for its time slot. */
 export function getQueue(id) {
   return request('GET', `/bookings/${id}/queue`);
@@ -214,6 +267,11 @@ export function updateRequirementOption(id, payload) {
 }
 
 // ── Departments ─────────────────────────────────────────
+/** Employee self-service: remember department on the user profile. */
+export function setMyDepartment(departmentId) {
+  return request('POST', '/users/me/department', { departmentId });
+}
+
 export function getDepartments(params = {}) {
   const q = new URLSearchParams(params).toString();
   return request('GET', `/departments${q ? `?${q}` : ''}`);

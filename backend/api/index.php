@@ -355,6 +355,32 @@ function route(string $method, string $path, array $body): void
     }
 
     // Users
+    // Employee self-service: remember department for future logins / bookings
+    if ($path === '/users/me/department' && $method === 'POST') {
+        $user = Auth::requireUser();
+        $deptId = isset($body['departmentId']) ? (int)$body['departmentId'] : 0;
+        if ($deptId <= 0) {
+            Response::error('departmentId is required.', 422);
+        }
+        $pdo = Database::pdo();
+        $chk = $pdo->prepare('SELECT DepartmentId, Name FROM dbo.Departments WHERE DepartmentId = ? AND IsActive = 1');
+        $chk->execute([$deptId]);
+        $dept = $chk->fetch();
+        if (!$dept) {
+            Response::error('Department not found or inactive.', 404);
+        }
+        $pdo->prepare(
+            'UPDATE dbo.Users SET DepartmentId = ?, UpdatedAt = SYSUTCDATETIME() WHERE UserId = ?'
+        )->execute([$deptId, $user['id']]);
+        ActivityLog::write($user['id'], $user['email'], 'user.set_department', 'user', (string)$user['id'], [
+            'departmentId' => $deptId,
+            'department' => $dept['Name'],
+        ]);
+        // Return refreshed session payload
+        $fresh = Auth::user();
+        Response::json($fresh);
+    }
+
     if ($path === '/users' && $method === 'GET') {
         $user = Auth::requireUser();
         $pdo = Database::pdo();
@@ -689,6 +715,8 @@ function route(string $method, string $path, array $body): void
             'auto_complete_enabled'   => [fn($v) => in_array((string)$v, ['0', '1'], true), 'Value must be 0 or 1.'],
             'venue_hours_enabled'     => [fn($v) => in_array((string)$v, ['0', '1'], true), 'Value must be 0 or 1.'],
             'recurring_max_count'     => [fn($v) => $intIn($v, 1, 104), 'Recurring limit must be 1-104.'],
+            'final_validator_user_ids' => [fn($v) => $v === '' || $v === null || (is_string($v) && preg_match('/^[0-9,\s;]*$/', $v) === 1), 'Final validators must be a comma-separated list of user ids.'],
+            'final_validator_user_id' => [fn($v) => $v === '' || $v === null || (is_numeric($v) && (int)$v >= 0), 'Final validator must be a user id or empty.'],
         ];
         $clean = [];
         foreach ($in as $k => $v) {
@@ -786,7 +814,24 @@ function route(string $method, string $path, array $body): void
     if ($path === '/reports/status-summary' && $method === 'GET') {
         $user = Auth::requireUser();
         Permissions::require($user, 'reports.view');
-        Response::json(['statuses' => ReportService::statusSummary($_GET)]);
+        $data = ReportService::statusSummary($_GET);
+        Response::json(['statuses' => $data['rows'] ?? $data, 'from' => $data['from'] ?? null, 'to' => $data['to'] ?? null]);
+    }
+    if ($path === '/reports/overview' && $method === 'GET') {
+        $user = Auth::requireUser();
+        Permissions::require($user, 'reports.view');
+        Response::json(ReportService::overview($_GET));
+    }
+    if ($path === '/reports/export-pdf' && $method === 'GET') {
+        $user = Auth::requireUser();
+        Permissions::require($user, 'reports.view');
+        $pdf = ReportService::exportPdf($_GET);
+        header('Content-Type: application/pdf');
+        header('Content-Disposition: attachment; filename="' . $pdf['filename'] . '"');
+        header('Content-Length: ' . strlen($pdf['bytes']));
+        header('Cache-Control: no-store');
+        echo $pdf['bytes'];
+        exit;
     }
 
     // ---------- Venue schedule (hours + blackouts) ----------
@@ -970,8 +1015,28 @@ function getUser(int $id): ?array
 
 function roleId(string $code): ?int
 {
-    $stmt = Database::pdo()->prepare('SELECT RoleId FROM dbo.Roles WHERE RoleCode = ?');
+    $pdo = Database::pdo();
+    $stmt = $pdo->prepare('SELECT RoleId FROM dbo.Roles WHERE RoleCode = ?');
     $stmt->execute([$code]);
     $id = $stmt->fetchColumn();
-    return $id !== false ? (int)$id : null;
+    if ($id !== false) {
+        return (int)$id;
+    }
+    // Auto-provision FinalValidator role if migration 14 has not been run yet
+    if ($code === 'FinalValidator') {
+        try {
+            $exists = $pdo->query("SELECT 1 FROM dbo.Roles WHERE RoleId = 5")->fetchColumn();
+            if (!$exists) {
+                $pdo->exec("INSERT INTO dbo.Roles (RoleId, RoleCode, RoleName) VALUES (5, N'FinalValidator', N'Final Validator')");
+            } else {
+                $pdo->exec("INSERT INTO dbo.Roles (RoleCode, RoleName) VALUES (N'FinalValidator', N'Final Validator')");
+            }
+            $stmt->execute([$code]);
+            $id = $stmt->fetchColumn();
+            return $id !== false ? (int)$id : null;
+        } catch (Throwable $e) {
+            return null;
+        }
+    }
+    return null;
 }

@@ -40,6 +40,83 @@ class Auth
         return null;
     }
 
+
+    /**
+     * Enrich a user array with managed departments and final-validator config from Settings.
+     * managedDepartmentIds: departments where this user is the assigned ManagerUserId.
+     */
+    public static function enrichUser(array $base): array
+    {
+        $pdo = Database::pdo();
+        $uid = (int)$base['id'];
+
+        $mgr = $pdo->prepare(
+            "SELECT DepartmentId, Name FROM dbo.Departments WHERE ManagerUserId = ? AND IsActive = 1 ORDER BY Name"
+        );
+        $mgr->execute([$uid]);
+        $managed = [];
+        foreach ($mgr->fetchAll() as $row) {
+            $managed[] = [
+                'id' => (int)$row['DepartmentId'],
+                'name' => $row['Name'],
+            ];
+        }
+        $base['managedDepartments'] = $managed;
+        $base['managedDepartmentIds'] = array_map(fn($d) => $d['id'], $managed);
+
+        // If the user has no department on their profile but manages exactly one, treat that as their department.
+        if (empty($base['departmentId']) && count($managed) === 1) {
+            $base['departmentId'] = $managed[0]['id'];
+            $base['department'] = $managed[0]['name'];
+        }
+
+        require_once __DIR__ . '/Settings.php';
+        $base['finalValidatorUserIds'] = self::finalValidatorIds();
+        $base['isFinalValidator'] = self::isFinalValidator($base);
+
+        return $base;
+    }
+
+    /** Parsed list of appointed final-validator user ids (empty = use HR role). */
+    public static function finalValidatorIds(): array
+    {
+        require_once __DIR__ . '/Settings.php';
+        $raw = Settings::get('final_validator_user_ids', '');
+        // Backward compat with single-id setting from earlier builds
+        if (($raw === null || $raw === '') && Settings::get('final_validator_user_id', '') !== '') {
+            $raw = Settings::get('final_validator_user_id', '');
+        }
+        if ($raw === null || $raw === '') {
+            return [];
+        }
+        $ids = [];
+        foreach (preg_split('/[\s,;]+/', (string)$raw) as $part) {
+            if ($part !== '' && is_numeric($part)) {
+                $ids[] = (int)$part;
+            }
+        }
+        return array_values(array_unique($ids));
+    }
+
+    /** True when this user is allowed to make the final booking decision. */
+    public static function isFinalValidator(array $user): bool
+    {
+        $role = $user['role'] ?? '';
+        if ($role === 'Administrator') {
+            return true;
+        }
+        // Role-based: users created as Final Validator (HR kept for older accounts).
+        if (in_array($role, ['FinalValidator', 'HR'], true)) {
+            return true;
+        }
+        // Legacy settings list (comma-separated user ids), if still present.
+        $ids = self::finalValidatorIds();
+        if ($ids) {
+            return in_array((int)$user['id'], $ids, true);
+        }
+        return false;
+    }
+
     public static function user(): ?array
     {
         self::startSession();
@@ -76,14 +153,14 @@ class Auth
         $_SESSION['last_seen'] = $now;
         $_SESSION['role'] = $row['Role'];
 
-        return [
+        return self::enrichUser([
             'id' => (int)$row['UserId'],
             'email' => $row['Email'],
             'name' => $row['FullName'],
             'role' => $row['Role'],
             'departmentId' => $row['DepartmentId'] !== null ? (int)$row['DepartmentId'] : null,
             'department' => $row['DepartmentName'],
-        ];
+        ]);
     }
 
     public static function requireUser(): array
@@ -170,14 +247,14 @@ class Auth
 
         ActivityLog::write((int)$row['UserId'], $email, 'login', 'auth', (string)$row['UserId'], null);
 
-        return [
+        return self::enrichUser([
             'id' => (int)$row['UserId'],
             'email' => $row['Email'],
             'name' => $row['FullName'],
             'role' => $row['Role'],
             'departmentId' => $row['DepartmentId'] !== null ? (int)$row['DepartmentId'] : null,
             'department' => $row['DepartmentName'],
-        ];
+        ]);
     }
 
     public static function logout(): void

@@ -98,6 +98,7 @@ function redirectToDashboard(r) {
     Employee: 'employee-dashboard.html',
     Manager: 'manager-dashboard.html',
     HR: 'hr-dashboard.html',
+    FinalValidator: 'hr-dashboard.html',
     Administrator: 'admin-dashboard.html',
   };
   window.location.href = map[r] || 'login.html';

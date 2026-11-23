@@ -379,7 +379,7 @@ class BookingService
         $stmt = $pdo->prepare($sql);
         $stmt->execute($bind);
         $rows = array_map([self::class, 'mapRow'], $stmt->fetchAll());
-        if (in_array($user['role'] ?? '', ['HR', 'Administrator'], true)) {
+        if (in_array($user['role'] ?? '', ['HR', 'FinalValidator', 'Administrator'], true)) {
             $rows = self::annotateCompeting($rows);
         }
         return $rows;
@@ -553,15 +553,35 @@ $conflict = self::findConflict(
                 Response::error($stockErr, 409);
             }
             $ref = self::nextReference($pdo);
-            $deptId = $user['departmentId'];
+            // Prefer department from payload (employee just chose one), else session profile.
+            $deptId = isset($payload['departmentId']) && (int)$payload['departmentId'] > 0
+                ? (int)$payload['departmentId']
+                : ($user['departmentId'] ?? null);
+            // If still empty but the user manages departments, use the first managed one.
+            if (!$deptId && !empty($user['managedDepartmentIds'])) {
+                $deptId = (int)$user['managedDepartmentIds'][0];
+            }
             $mgrId = isset($payload['departmentManagerId']) ? (int)$payload['departmentManagerId'] : null;
-            if (!$mgrId && $deptId && $user['role'] === 'Employee') {
+            if (!$mgrId && $deptId) {
+                // 1) Official department manager (Departments.ManagerUserId)
                 $q = $pdo->prepare(
-                    "SELECT TOP 1 u.UserId FROM dbo.Users u INNER JOIN dbo.Roles r ON r.RoleId = u.RoleId
-                     WHERE r.RoleCode = 'Manager' AND u.IsActive = 1 AND u.DepartmentId = ? ORDER BY u.UserId"
+                    "SELECT ManagerUserId FROM dbo.Departments WHERE DepartmentId = ? AND IsActive = 1"
                 );
                 $q->execute([$deptId]);
                 $mgrId = (int)$q->fetchColumn() ?: null;
+                // 2) Fallback: any active user with Manager role in that department
+                if (!$mgrId) {
+                    $q = $pdo->prepare(
+                        "SELECT TOP 1 u.UserId FROM dbo.Users u INNER JOIN dbo.Roles r ON r.RoleId = u.RoleId
+                         WHERE r.RoleCode = 'Manager' AND u.IsActive = 1 AND u.DepartmentId = ? ORDER BY u.UserId"
+                    );
+                    $q->execute([$deptId]);
+                    $mgrId = (int)$q->fetchColumn() ?: null;
+                }
+            }
+            // Never route a request to the requester as their own manager.
+            if ($mgrId && (int)$mgrId === (int)$user['id']) {
+                $mgrId = null;
             }
             // Who needs whose approval:
             //   Employee      -> department Manager -> HR (an Employee with no active manager goes straight to HR)
@@ -576,7 +596,7 @@ $conflict = self::findConflict(
                 $initial = self::STATUS_PENDING_HR;
                 $mgrId = null;
                 $reachedHrAt = true;
-            } elseif (in_array($user['role'], ['HR', 'Administrator'], true)) {
+            } elseif (in_array($user['role'], ['HR', 'FinalValidator', 'Administrator'], true)) {
                 $mgrId = null;
                 $initial = self::STATUS_APPROVED;
                 $note = trim((string)($payload['bypassReason'] ?? $payload['reason'] ?? ''));
@@ -687,8 +707,8 @@ $conflict = self::findConflict(
             ActivityLog::write($user['id'], $user['email'], 'booking.create', 'booking', (string)$id, ['ref' => $ref]);
 
             if ($initial === self::STATUS_PENDING_HR) {
-                foreach (self::usersByRole('HR') as $hrId) {
-                    NotificationService::notify($hrId, 'Booking ready for HR', 'Request ' . $ref . ' awaits decision.', 'booking-details.html?id=' . $id);
+                foreach (self::finalValidatorUserIds() as $hrId) {
+                    NotificationService::notify($hrId, 'Booking ready for final decision', 'Request ' . $ref . ' awaits decision.', 'booking-details.html?id=' . $id);
                 }
             }
             if ($mgrId) {
@@ -803,8 +823,8 @@ $conflict = self::findConflict(
                 'Your booking ' . $b['ref'] . ' was validated and sent to HR.',
                 'booking-details.html?id=' . $id
             );
-            foreach (self::usersByRole('HR') as $hrId) {
-                NotificationService::notify($hrId, 'Booking ready for HR', 'Request ' . $b['ref'] . ' awaits decision.', 'booking-details.html?id=' . $id);
+            foreach (self::finalValidatorUserIds() as $hrId) {
+                NotificationService::notify($hrId, 'Booking ready for final decision', 'Request ' . $b['ref'] . ' awaits decision.', 'booking-details.html?id=' . $id);
             }
         }
 
@@ -823,7 +843,7 @@ $conflict = self::findConflict(
         BookingWorkflow::assertTransition($b['status'], self::STATUS_APPROVED, 'approve');
         // Employees/Managers can never approve their own request. HR/Admin bookings need no approver, so one that is
         // still pending (created before this rule was restored) may be confirmed by its owner.
-        if ($b['requesterId'] === $user['id'] && !in_array($user['role'], ['HR', 'Administrator'], true)) {
+        if ($b['requesterId'] === $user['id'] && !in_array($user['role'], ['HR', 'FinalValidator', 'Administrator'], true)) {
             Response::error('You cannot approve your own request.', 403);
         }
 
@@ -1063,7 +1083,7 @@ $conflict = self::findConflict(
             }
         }
         ActivityLog::write($user['id'], $user['email'], 'booking.reschedule_response', 'booking', (string)$id, ['accept' => $accept]);
-        foreach (self::usersByRole('HR') as $hrId) {
+        foreach (self::finalValidatorUserIds() as $hrId) {
             NotificationService::notify($hrId, 'Reschedule ' . ($accept ? 'accepted' : 'rejected'), 'Requester responded for ' . $b['ref'] . '.', 'booking-details.html?id=' . $id);
         }
         return self::getById($id);
@@ -1091,7 +1111,7 @@ $conflict = self::findConflict(
             if (!$user['departmentId'] || !$b['departmentId'] || (int)$user['departmentId'] !== (int)$b['departmentId']) {
                 Response::error('You can only review requests from your own department.', 403);
             }
-        } elseif (!in_array($user['role'], ['HR', 'Administrator'], true)) {
+        } elseif (!in_array($user['role'], ['HR', 'FinalValidator', 'Administrator'], true)) {
             Response::error('Forbidden.', 403);
         }
         $notes = trim((string)($payload['notes'] ?? $payload['reason'] ?? ''));
@@ -1108,7 +1128,7 @@ $conflict = self::findConflict(
                 Response::error("Maximum revisions ({$maxRev}) reached. Please approve or decline this request.", 409);
             }
             // Manager comments go to ManagerNotes, HR/Admin comments to HrNotes (column chosen here, not in SQL).
-            $noteCol = in_array($user['role'], ['HR', 'Administrator'], true) ? 'HrNotes' : 'ManagerNotes';
+            $noteCol = in_array($user['role'], ['HR', 'FinalValidator', 'Administrator'], true) ? 'HrNotes' : 'ManagerNotes';
             $stageSql = self::hasColumn($pdo, 'Bookings', 'StageEnteredAt')
                 ? ', StageEnteredAt = SYSUTCDATETIME(), ReminderCount = 0, LastReminderAt = NULL, IsOverdue = 0'
                 : '';
@@ -1239,8 +1259,8 @@ $conflict = self::findConflict(
             NotificationService::notify($b['departmentManagerId'], 'Request resubmitted', $b['ref'] . ' was revised.', 'booking-details.html?id=' . $id);
         }
         if ($next === self::STATUS_PENDING_HR) {
-            foreach (self::usersByRole('HR') as $hrId) {
-                NotificationService::notify($hrId, 'Request resubmitted', $b['ref'] . ' was revised and is awaiting HR.', 'booking-details.html?id=' . $id);
+            foreach (self::finalValidatorUserIds() as $hrId) {
+                NotificationService::notify($hrId, 'Request resubmitted', $b['ref'] . ' was revised and is awaiting final decision.', 'booking-details.html?id=' . $id);
             }
         }
         return self::getById($id);
@@ -1279,7 +1299,7 @@ $conflict = self::findConflict(
         ActivityLog::write($user['id'], $user['email'], 'booking.cancel', 'booking', (string)$id, null);
         $notify = [];
         if (in_array($b['status'], [self::STATUS_APPROVED, self::STATUS_RESCHEDULED, self::STATUS_PENDING_HR, self::STATUS_PROPOSED], true)) {
-            $notify = self::usersByRole('HR');
+            $notify = self::finalValidatorUserIds();
         }
         if ($b['departmentManagerId']) {
             $notify[] = $b['departmentManagerId'];
@@ -1833,7 +1853,7 @@ $conflict = self::findConflict(
     /** Employees and Managers must book N days ahead; HR/Admin create official bookings and are exempt. */
     public static function leadDaysFor(?array $user): int
     {
-        if (!$user || in_array($user['role'] ?? '', ['HR', 'Administrator'], true)) {
+        if (!$user || in_array($user['role'] ?? '', ['HR', 'FinalValidator', 'Administrator'], true)) {
             return 0;
         }
         return max(0, Settings::int('booking_lead_days', 2));
@@ -1917,6 +1937,31 @@ $conflict = self::findConflict(
         return $t;
     }
 
+    /** User ids that should receive final-approval work (FinalValidator + HR roles, or appointed ids). */
+    public static function finalValidatorUserIds(): array
+    {
+        require_once __DIR__ . '/Auth.php';
+        // Union of FinalValidator and legacy HR role accounts (both retain decision rights)
+        $ids = array_values(array_unique(array_merge(
+            self::usersByRole('FinalValidator'),
+            self::usersByRole('HR')
+        )));
+        // Also include any explicitly appointed user ids from settings
+        $extra = Auth::finalValidatorIds();
+        if ($extra) {
+            $pdo = Database::pdo();
+            $placeholders = implode(',', array_fill(0, count($extra), '?'));
+            $st = $pdo->prepare("SELECT UserId FROM dbo.Users WHERE IsActive = 1 AND UserId IN ($placeholders)");
+            $st->execute($extra);
+            foreach (array_map('intval', array_column($st->fetchAll(), 'UserId')) as $uid) {
+                if (!in_array($uid, $ids, true)) {
+                    $ids[] = $uid;
+                }
+            }
+        }
+        return $ids;
+    }
+
     private static function usersByRole(string $roleCode): array
     {
         $pdo = Database::pdo();
@@ -1957,7 +2002,7 @@ $conflict = self::findConflict(
         if (!$b) {
             return ['position' => null, 'competitors' => []];
         }
-        $isStaff = $viewer && in_array($viewer['role'] ?? '', ['HR', 'Administrator'], true);
+        $isStaff = $viewer && in_array($viewer['role'] ?? '', ['HR', 'FinalValidator', 'Administrator'], true);
         if ($viewer && !$isStaff) {
             $ownDept = ($viewer['role'] ?? '') === 'Manager' && !empty($viewer['departmentId'])
                 && (int)$viewer['departmentId'] === (int)$b['departmentId'];
@@ -2151,12 +2196,12 @@ $conflict = self::findConflict(
                     'booking-details.html?id=' . $bid
                 );
             }
-            $hrIds = self::usersByRole('HR');
+            $hrIds = self::finalValidatorUserIds();
             if (empty($hrIds)) {
                 $hrIds = self::usersByRole('Administrator');
             }
             foreach ($hrIds as $hrId) {
-                NotificationService::notify($hrId, 'Escalated booking', $r['ReferenceCode'] . ' awaits HR (manager SLA).', 'booking-details.html?id=' . $bid);
+                NotificationService::notify($hrId, 'Escalated booking', $r['ReferenceCode'] . ' awaits final decision (manager SLA).', 'booking-details.html?id=' . $bid);
             }
         }
         return ['escalated' => count($rows)];
@@ -2192,7 +2237,7 @@ $conflict = self::findConflict(
         $rows = $stmt->fetchAll();
 
         $adminIds = self::usersByRole('Administrator');
-        $hrIds = self::usersByRole('HR');
+        $hrIds = self::finalValidatorUserIds();
         foreach ($rows as $r) {
             $bid = (int)$r['BookingId'];
             self::history($pdo, $bid, self::STATUS_PENDING_HR, self::STATUS_PENDING_HR, null,
@@ -2257,7 +2302,7 @@ $conflict = self::findConflict(
             if ($roleCode === 'Manager' && !empty($r['DepartmentManagerId'])) {
                 $targets[] = (int)$r['DepartmentManagerId'];
             } elseif ($roleCode === 'HR') {
-                $targets = self::usersByRole('HR');
+                $targets = self::finalValidatorUserIds();
                 if (empty($targets)) {
                     $targets = self::usersByRole('Administrator');
                 }
@@ -2359,7 +2404,7 @@ $conflict = self::findConflict(
                 $r['ReferenceCode'] . ' was cancelled because the reschedule proposal was not answered in time. The slot has been freed.',
                 'booking-details.html?id=' . $r['BookingId']
             );
-            foreach (self::usersByRole('HR') as $hrId) {
+            foreach (self::finalValidatorUserIds() as $hrId) {
                 NotificationService::notify($hrId, 'Proposal expired', $r['ReferenceCode'] . ' cancelled (unanswered proposal).', 'booking-details.html?id=' . $r['BookingId']);
             }
         }
@@ -2427,7 +2472,7 @@ $conflict = self::findConflict(
                 "UPDATE dbo.Bookings SET ManagerViewedAt = COALESCE(ManagerViewedAt, SYSUTCDATETIME()),
                     UpdatedAt = SYSUTCDATETIME() WHERE BookingId = ? AND ManagerViewedAt IS NULL"
             )->execute([$id]);
-        } elseif (in_array($role, ['HR', 'Administrator'], true)
+        } elseif (in_array($role, ['HR', 'FinalValidator', 'Administrator'], true)
             && in_array($status, [self::STATUS_PENDING_HR, self::STATUS_MANAGER_VALIDATED], true)
             && self::hasColumn($pdo, 'Bookings', 'HrViewedAt')
         ) {

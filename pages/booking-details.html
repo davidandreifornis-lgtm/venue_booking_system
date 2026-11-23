@@ -62,9 +62,9 @@
 
   <script type="module">
     import '../js/app.js';
-    import { getBooking, getVenues, validateBooking, approveBooking, declineBooking, rescheduleBooking, requestRevision, respondReschedule, resubmitBooking, emergencyOverride, getCompeting } from '../js/api.js';
+    import { getBooking, getVenues, validateBooking, approveBooking, declineBooking, rescheduleBooking, requestRevision, respondReschedule, resubmitBooking, emergencyOverride, getCompeting, getBookingQueue, expandRecurrence } from '../js/api.js';
     import { role, session } from '../js/auth.js';
-    import { parseQuery, formatDate, formatTime, formatDateTime, escapeHtml } from '../js/utils.js';
+    import { parseQuery, formatDate, formatTime, formatDateTime, formatSchedule, formatDuration, escapeHtml } from '../js/utils.js';
     import { statusBadge } from '../components/status-badge.js';
     import { timeline } from '../components/timeline.js';
     import { emptyState } from '../components/empty-state.js';
@@ -93,15 +93,39 @@
       }
 
       const r = role();
+      const sess = session();
+      // Final validator is configured in admin settings (user id). When set, that user (and Administrators) decide;
+      // otherwise HR and Administrators keep the existing behaviour.
+      const finalValidatorIds = Array.isArray(sess?.finalValidatorUserIds)
+        ? sess.finalValidatorUserIds.map(Number)
+        : [];
+      const isFinalValidator = sess?.isFinalValidator
+        || r === 'Administrator'
+        || (finalValidatorIds.length
+          ? finalValidatorIds.includes(Number(sess?.id))
+          : r === 'HR');
       const canManagerAct = r === 'Manager' && booking.status === 'Pending Manager Validation';
-      const isOwner = session()?.id === booking.requesterId;
-      const canHrAct = ['HR', 'Administrator'].includes(r) && ['Pending HR Decision', 'Manager Validated'].includes(booking.status);
+      const isOwner = sess?.id === booking.requesterId;
+      const canHrAct = isFinalValidator && ['Pending HR Decision', 'Manager Validated'].includes(booking.status);
       // The requester answers a reschedule proposal / edits a returned request from this same Actions panel.
       const ownerCanAct = isOwner && ['Reschedule Proposed', 'Revision Requested'].includes(booking.status);
-      // HR/Admin can pull an already-confirmed booking in an emergency (never their own).
-      const canOverride = ['HR', 'Administrator'].includes(r) && !isOwner
+      // Final validator / Admin can pull an already-confirmed booking in an emergency (never their own).
+      const canOverride = isFinalValidator && !isOwner
         && ['Approved', 'Rescheduled', 'Reschedule Proposed'].includes(booking.status) && booking.phase !== 'done';
       const showActions = canHrAct || canManagerAct || ownerCanAct || canOverride;
+      let queueHtml = '';
+      if (['Pending HR Decision', 'Manager Validated', 'Pending Manager Validation'].includes(booking.status)) {
+        try {
+          const q = await getBookingQueue(id);
+          if (q && (q.position != null || q.ahead != null)) {
+            const pos = q.position ?? q.ahead ?? '—';
+            const total = q.total ?? q.waiting ?? null;
+            queueHtml = `<div class="mb-4 rounded-sm border border-rule bg-accent-soft/30 px-3 py-2 text-sm">Queue position for this slot/stage: <strong>${escapeHtml(String(pos))}</strong>${total != null ? ' of ' + escapeHtml(String(total)) : ''}.</div>`;
+          }
+        } catch (_) { /* optional */ }
+      }
+
+      const finalLabel = finalValidatorIds.length ? 'Final validator' : 'HR';
 
       const dl = (label, value) => `
         <div class="py-3 border-b border-rule">
@@ -113,26 +137,28 @@
         <div class="grid grid-cols-1 lg:grid-cols-5 gap-8 lg:gap-12">
           <div class="lg:col-span-3">
             <div class="flex items-start justify-between gap-4 mb-6">
-              <div>
+              <div class="min-w-0">
                 <p class="text-xs text-muted tracking-wide">${escapeHtml(booking.ref || booking.id || '')}</p>
-                <h2 class="font-display text-2xl font-medium tracking-[-0.02em] mt-1">${escapeHtml(booking.purpose || 'Booking Request')}</h2>
+                <h2 class="font-display text-xl sm:text-2xl font-medium tracking-[-0.02em] mt-1">
+                  ${escapeHtml(formatSchedule(booking.date, booking.startTime, booking.endTime))}
+                </h2>
               </div>
-              <div>${statusBadge(booking)}</div>
+              <div class="shrink-0">${statusBadge(booking)}</div>
             </div>
+            ${queueHtml}
 
             <dl class="mb-10">
+              ${dl('Purpose', escapeHtml(booking.purpose || '—'))}
               ${dl('Requester', escapeHtml(booking.requesterName || booking.requester))}
               ${dl('Department', escapeHtml(booking.department))}
               ${dl('Department Manager', escapeHtml(booking.departmentManager || booking.managerName))}
               ${dl('Venue', escapeHtml(booking.venueName || booking.venue))}
               ${dl('Event Type', escapeHtml(booking.eventType))}
-              ${dl('Date', formatDate(booking.date))}
-              ${dl('Time', `${formatTime(booking.startTime)} – ${formatTime(booking.endTime)}`)}
               ${dl('Attendees', escapeHtml(String(booking.attendees ?? '—')))}
               ${dl('Requirements', (booking.requirements || []).map((r) => escapeHtml(r.name) + (r.quantity > 1 ? ' ×' + r.quantity : '')).join(', ') || '—')}
               ${dl('Other Notes', escapeHtml(booking.additionalRequirements || '—'))}
               ${dl('Manager Notes', escapeHtml(booking.managerNotes || '—'))}
-              ${dl('HR Notes', escapeHtml(booking.hrNotes || '—'))}
+              ${dl(finalLabel + ' Notes', escapeHtml(booking.hrNotes || '—'))}
               ${booking.cancelReason ? dl('Cancellation reason', escapeHtml(booking.cancelReason)) : ''}
               ${dl('Created', formatDateTime(booking.createdAt || booking.createdDate))}
               ${dl('Last Updated', formatDateTime(booking.updatedAt || booking.lastUpdatedDate))}
@@ -547,7 +573,37 @@
           });
         });
       }
+
+      // Weekly recurrence (requester only, confirmed bookings)
+      if (isOwner && ['Approved', 'Rescheduled', 'Completed'].includes(booking.status)) {
+        const actions = document.getElementById('action-bar') || document.querySelector('.lg\\:col-span-3');
+        const wrap = document.createElement('div');
+        wrap.className = 'border border-rule rounded-sm p-5 mb-8';
+        wrap.innerHTML = `
+          <p class="text-[11px] uppercase tracking-[0.08em] text-muted mb-2">Repeat weekly</p>
+          <p class="text-sm text-muted mb-3">Create additional weekly copies of this booking (same time and venue). Conflicting dates are skipped.</p>
+          <div class="flex flex-wrap gap-2 items-end">
+            <div>
+              <label class="block text-[11px] uppercase tracking-[0.08em] text-muted mb-1" for="rec-count">Occurrences</label>
+              <input id="rec-count" type="number" min="2" max="52" value="4" class="w-24 border border-rule rounded-sm px-2 py-1.5 text-sm" />
+            </div>
+            <button type="button" id="rec-go" class="px-4 py-2 text-sm bg-accent text-paper rounded-sm">Create series</button>
+          </div>`;
+        const host = document.querySelector('.lg\\:col-span-3') || root;
+        host.appendChild(wrap);
+        document.getElementById('rec-go')?.addEventListener('click', async () => {
+          const n = Math.min(52, Math.max(2, Number(document.getElementById('rec-count')?.value || 4)));
+          const rule = `FREQ=WEEKLY;COUNT=${n}`;
+          try {
+            const res = await expandRecurrence(id, rule);
+            const created = res?.created ?? res?.ids?.length ?? 0;
+            toast(created ? `Created ${created} weekly booking(s).` : (res?.message || 'No additional dates created.'), created ? 'success' : 'error');
+          } catch (e) {
+            toast(e.message || 'Could not expand series.', 'error');
+          }
+        });
+      }
+
+
     };
-  </script>
-</body>
-</html>
+  

@@ -42,7 +42,7 @@
     import { getBookings } from '../js/api.js';
     import { emptyState } from '../components/empty-state.js';
     import { statusBadge } from '../components/status-badge.js';
-    import { formatDate } from '../js/utils.js';
+    import { formatDate, formatDateShort } from '../js/utils.js';
 
     function renderTable(list, emptyTitle, emptyHint) {
       if (!list.length) {
@@ -55,7 +55,7 @@
           <td>${b.ref || b.id || '—'}</td>
           <td>${b.requesterName || '—'}</td>
           <td>${b.venueName || '—'}</td>
-          <td>${formatDate(b.date)}</td>
+          <td>${formatDateShort(b.date)}</td>
           <td>${statusBadge(b)}</td>
           <td><a class="btn btn-primary btn-sm" href="booking-details.html?id=${encodeURIComponent(b.id)}">Open</a></td>
         </tr>`).join('')}

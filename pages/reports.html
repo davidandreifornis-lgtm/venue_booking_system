@@ -8,148 +8,311 @@
   <link rel="stylesheet" href="../assets/css/tokens.css" />
   <link rel="stylesheet" href="../assets/css/shell.css" />
   <link rel="stylesheet" href="../assets/css/components.css" />
-  <link rel="stylesheet" href="../assets/css/tokens.css" />
-  <link rel="stylesheet" href="../assets/css/shell.css" />
-  <link rel="stylesheet" href="../assets/css/components.css" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700;9..144,800;9..144,900&family=Inter+Tight:wght@400;500;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700&family=Inter+Tight:wght@400;500;700&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script>
     tailwind.config = {
       theme: {
         extend: {
           fontFamily: { display: ['Fraunces', 'Georgia', 'serif'], sans: ['"Inter Tight"', 'system-ui', 'sans-serif'] },
-          colors: { paper: '#faf8f5', ink: '#1a1815', muted: '#6b6560', rule: '#e8e4dd', accent: '#3d6b66', 'accent-soft': '#e6efee', clay: '#b5623f' },
-          borderRadius: { DEFAULT: '4px', sm: '2px' },
-          boxShadow: { card: '0 1px 0 rgba(0,0,0,0.03), 0 8px 24px -16px rgba(0,0,0,0.14)' },
+          colors: { paper: '#faf8f5', ink: '#1a1815', muted: '#6b6560', rule: '#e8e4dd', accent: '#3d6b66', clay: '#b5623f' },
         },
       },
     };
   </script>
-  <style>body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:9999;opacity:0.03;background-image:url('../assets/noise.svg');background-repeat:repeat}</style>
+  <style>
+    .report-table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+    .report-table th, .report-table td { padding: 0.5rem 0.75rem; text-align: left; border-bottom: 1px solid #e8e4dd; }
+    .report-table th { font-size: 0.6875rem; text-transform: uppercase; letter-spacing: 0.08em; color: #6b6560; font-weight: 500; background: #f3f1ed; }
+    .report-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+    .report-table tr:last-child td { border-bottom: none; }
+    .chart-wrap { position: relative; height: 220px; width: 100%; }
+    .section-desc { font-size: 0.8125rem; color: #6b6560; margin: 0 0 0.75rem; line-height: 1.45; max-width: 42rem; }
+  </style>
 </head>
 <body class="bg-paper text-ink font-sans antialiased" data-page-title="Reports">
   <div id="app">
-    <div id="page-header"></div>
-
-    <div class="flex flex-wrap items-end gap-3 mb-6">
-      <label class="text-[11px] uppercase tracking-[0.08em] text-muted">From
-        <input type="date" id="from" class="block mt-1 border border-rule rounded-sm px-3 py-2 text-sm bg-paper text-ink" /></label>
-      <label class="text-[11px] uppercase tracking-[0.08em] text-muted">To
-        <input type="date" id="to" class="block mt-1 border border-rule rounded-sm px-3 py-2 text-sm bg-paper text-ink" /></label>
-      <button type="button" id="refresh" class="px-4 py-2 text-sm bg-ink text-paper rounded-sm">Refresh</button>
-      <a id="ical" class="px-4 py-2 text-sm border border-rule rounded-sm hover:bg-rule/30" href="#">Download iCal</a>
-    </div>
-    <p id="report-error" class="text-sm text-clay mb-4 hidden"></p>
-
-    <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-      <div class="border border-rule rounded-sm bg-paper p-5">
-        <p class="text-[11px] uppercase tracking-[0.08em] text-muted">Average approval time</p>
-        <p id="turnaround" class="font-display text-3xl mt-1">—</p>
-        <p id="turnaround-sample" class="text-xs text-muted mt-1"></p>
-      </div>
-      <div class="border border-rule rounded-sm bg-paper p-5 md:col-span-2">
-        <p class="text-[11px] uppercase tracking-[0.08em] text-muted mb-2">Status mix</p>
-        <div id="status-mix" class="flex flex-wrap gap-2"></div>
+    <div class="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <p class="text-sm text-muted max-w-2xl leading-relaxed">Venue utilisation, approval performance, and demand patterns. Export a PDF for offline sharing.</p>
+      <div class="flex flex-wrap gap-2">
+        <button type="button" id="btn-pdf" class="px-4 py-2 text-sm bg-ink text-paper rounded-sm">Export PDF</button>
+        <a id="ical" class="px-4 py-2 text-sm border border-rule rounded-sm hover:bg-rule/30" href="#">Download iCal</a>
       </div>
     </div>
 
-    <div class="border border-rule rounded-sm bg-paper p-5 mb-6">
-      <h2 class="font-display text-lg mb-3">Peak booking hours</h2>
-      <div id="peak-hours" class="flex items-end gap-1 h-40"></div>
-    </div>
-
-    <div class="border border-rule rounded-sm bg-paper p-5">
-      <h2 class="font-display text-lg mb-3">Utilization by venue and department</h2>
-      <div class="overflow-x-auto">
-        <table class="w-full text-sm">
-          <thead>
-            <tr class="text-left text-[11px] uppercase tracking-[0.08em] text-muted border-b border-rule">
-              <th class="py-2 pr-4">Venue</th><th class="py-2 pr-4">Department</th>
-              <th class="py-2 pr-4">Bookings</th><th class="py-2 pr-4">Hours</th><th class="py-2">Avg attendees</th>
-            </tr>
-          </thead>
-          <tbody id="util-body"></tbody>
-        </table>
+    <form id="filters" class="mb-8 grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+      <div>
+        <label class="mb-1.5 block text-[11px] uppercase tracking-[0.08em] text-muted" for="from">From</label>
+        <input type="date" id="from" class="w-full rounded border border-rule bg-paper px-3 py-2 text-sm" />
       </div>
+      <div>
+        <label class="mb-1.5 block text-[11px] uppercase tracking-[0.08em] text-muted" for="to">To</label>
+        <input type="date" id="to" class="w-full rounded border border-rule bg-paper px-3 py-2 text-sm" />
+      </div>
+      <div class="sm:col-span-2 flex gap-2">
+        <button type="submit" class="px-4 py-2 text-sm bg-accent text-paper rounded-sm">Apply</button>
+        <button type="button" id="btn-month" class="px-4 py-2 text-sm border border-rule rounded-sm">This month</button>
+      </div>
+    </form>
+
+    <div id="kpi" class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-8"></div>
+    <div id="error" class="hidden text-sm text-clay mb-4"></div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+      <section class="lg:col-span-2">
+        <h3 class="font-display text-lg font-medium mb-1">Peak start hours</h3>
+        <p class="section-desc">How many bookings began at each hour of the day. Peaks show when venues are in highest demand.</p>
+        <div class="chart-wrap mb-3"><canvas id="chart-peaks"></canvas></div>
+        <div id="peaks-table" class="overflow-x-auto"></div>
+      </section>
+
+      <section>
+        <h3 class="font-display text-lg font-medium mb-1">Top venues</h3>
+        <p class="section-desc">Venues ranked by total approved hours in the selected period.</p>
+        <div class="chart-wrap mb-3" style="height:180px"><canvas id="chart-venues"></canvas></div>
+        <div id="venues" class="overflow-x-auto"></div>
+      </section>
+
+      <section>
+        <h3 class="font-display text-lg font-medium mb-1">Top departments</h3>
+        <p class="section-desc">Departments with the most approved bookings.</p>
+        <div class="chart-wrap mb-3" style="height:180px"><canvas id="chart-depts"></canvas></div>
+        <div id="depts" class="overflow-x-auto"></div>
+      </section>
+
+      <section>
+        <h3 class="font-display text-lg font-medium mb-1">Status breakdown</h3>
+        <p class="section-desc">Share of requests in each workflow status for the selected dates.</p>
+        <div class="chart-wrap mb-3" style="height:180px"><canvas id="chart-status"></canvas></div>
+        <div id="status" class="overflow-x-auto"></div>
+      </section>
+
+      <section>
+        <h3 class="font-display text-lg font-medium mb-1">Approval turnaround</h3>
+        <p class="section-desc">Average hours from creation through manager validation to final decision.</p>
+        <div id="turnaround" class="text-sm text-muted">Loading…</div>
+      </section>
     </div>
   </div>
 
   <script type="module">
     import '../js/app.js';
-    import { role } from '../js/auth.js';
-    import { getReport } from '../js/api.js';
-    import { pageHeader } from '../js/ui.js';
+    import { API_ENTRY, getReportOverview, downloadReportPdf } from '../js/api.js';
     import { escapeHtml } from '../js/utils.js';
+    import { toast } from '../components/toast.js';
+
+    const fromEl = document.getElementById('from');
+    const toEl = document.getElementById('to');
+    const errEl = document.getElementById('error');
+
+    const charts = { peaks: null, venues: null, depts: null, status: null };
+    const accent = '#3d6b66';
+    const muted = '#6b6560';
+    const rule = '#e8e4dd';
+
+    function monthRange() {
+      const now = new Date();
+      const y = now.getFullYear();
+      const m = String(now.getMonth() + 1).padStart(2, '0');
+      const last = new Date(y, now.getMonth() + 1, 0).getDate();
+      fromEl.value = `${y}-${m}-01`;
+      toEl.value = `${y}-${m}-${String(last).padStart(2, '0')}`;
+    }
+
+    function params() {
+      return { from: fromEl.value, to: toEl.value };
+    }
+
+    function kpiCard(label, value, hint = '') {
+      return `<div class="border border-rule rounded-sm p-4">
+        <p class="text-[11px] uppercase tracking-[0.08em] text-muted">${escapeHtml(label)}</p>
+        <p class="mt-1 font-display text-2xl font-medium tracking-[-0.02em]">${escapeHtml(String(value ?? '—'))}</p>
+        ${hint ? `<p class="mt-1 text-xs text-muted">${escapeHtml(hint)}</p>` : ''}
+      </div>`;
+    }
+
+    function renderTable(headers, rows, alignRight = []) {
+      if (!rows?.length) return '<p class="text-muted text-sm">No data for this period.</p>';
+      const head = headers.map((h, i) =>
+        `<th class="${alignRight.includes(i) ? 'num' : ''}">${escapeHtml(h)}</th>`
+      ).join('');
+      const body = rows.map((r) =>
+        `<tr>${r.map((c, i) =>
+          `<td class="${alignRight.includes(i) ? 'num' : ''}">${escapeHtml(String(c ?? '—'))}</td>`
+        ).join('')}</tr>`
+      ).join('');
+      return `<table class="report-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+    }
+
+    function destroyChart(key) {
+      if (charts[key]) {
+        charts[key].destroy();
+        charts[key] = null;
+      }
+    }
+
+    function makeLineChart(canvasId, labels, data, label) {
+      const key = canvasId.replace('chart-', '');
+      destroyChart(key);
+      const ctx = document.getElementById(canvasId);
+      if (!ctx) return;
+      charts[key] = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels,
+          datasets: [{
+            label,
+            data,
+            borderColor: accent,
+            backgroundColor: 'rgba(61, 107, 102, 0.12)',
+            fill: true,
+            tension: 0.25,
+            pointRadius: 3,
+            pointBackgroundColor: accent,
+          }],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { grid: { color: rule }, ticks: { color: muted, maxRotation: 0 } },
+            y: { beginAtZero: true, grid: { color: rule }, ticks: { color: muted, precision: 0 } },
+          },
+        },
+      });
+    }
+
+    function makeBarChart(canvasId, labels, data, label, horizontal = true) {
+      const key = canvasId.replace('chart-', '');
+      destroyChart(key);
+      const ctx = document.getElementById(canvasId);
+      if (!ctx) return;
+      charts[key] = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [{
+            label,
+            data,
+            backgroundColor: accent,
+            borderRadius: 2,
+            maxBarThickness: 22,
+          }],
+        },
+        options: {
+          indexAxis: horizontal ? 'y' : 'x',
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { beginAtZero: true, grid: { color: rule }, ticks: { color: muted, precision: 0 } },
+            y: { grid: { display: false }, ticks: { color: muted } },
+          },
+        },
+      });
+    }
+
+    async function load() {
+      errEl.classList.add('hidden');
+      try {
+        const o = await getReportOverview(params());
+
+        document.getElementById('kpi').innerHTML = [
+          kpiCard('Total requests', o.totalRequests, 'All submitted requests'),
+          kpiCard('Approved', o.approvedCount, `${o.approvalRate}% approval rate`),
+          kpiCard('Booked hours', o.bookedHours, 'Approved / completed only'),
+          kpiCard('Still open', o.openCount, `Declined ${o.declinedCount} · Cancelled ${o.cancelledCount}`),
+        ].join('');
+
+        const peaksChrono = [...(o.peakHours || [])].sort((a, b) => a.hour - b.hour);
+        makeLineChart(
+          'chart-peaks',
+          peaksChrono.map((p) => p.label),
+          peaksChrono.map((p) => p.bookingCount),
+          'Bookings starting'
+        );
+        const peaksRanked = [...(o.peakHours || [])]
+          .sort((a, b) => b.bookingCount - a.bookingCount)
+          .slice(0, 10);
+        document.getElementById('peaks-table').innerHTML = renderTable(
+          ['Start hour', 'Bookings'],
+          peaksRanked.map((p) => [p.label, p.bookingCount]),
+          [1]
+        );
+
+        const venues = o.topVenues || [];
+        makeBarChart(
+          'chart-venues',
+          venues.map((v) => v.venueName),
+          venues.map((v) => v.totalHours),
+          'Hours'
+        );
+        document.getElementById('venues').innerHTML = renderTable(
+          ['Venue', 'Hours', 'Bookings', 'Avg att.'],
+          venues.map((v) => [v.venueName, v.totalHours, v.bookingCount, v.avgAttendees]),
+          [1, 2, 3]
+        );
+
+        const depts = o.topDepartments || [];
+        makeBarChart(
+          'chart-depts',
+          depts.map((d) => d.departmentName),
+          depts.map((d) => d.count),
+          'Bookings'
+        );
+        document.getElementById('depts').innerHTML = renderTable(
+          ['Department', 'Approved bookings'],
+          depts.map((d) => [d.departmentName, d.count]),
+          [1]
+        );
+
+        const statuses = o.statusSummary || [];
+        const totalS = statuses.reduce((s, x) => s + x.count, 0) || 1;
+        makeBarChart(
+          'chart-status',
+          statuses.map((s) => s.status),
+          statuses.map((s) => s.count),
+          'Count'
+        );
+        document.getElementById('status').innerHTML = renderTable(
+          ['Status', 'Count', 'Share'],
+          statuses.map((s) => [s.status, s.count, `${Math.round((100 * s.count) / totalS * 10) / 10}%`]),
+          [1, 2]
+        );
+
+        const t = o.turnaround || {};
+        document.getElementById('turnaround').innerHTML = t.sampleSize
+          ? `<div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              ${kpiCard('To manager (hrs)', t.avgHoursToManager ?? '—', 'Created → validation')}
+              ${kpiCard('To final decision (hrs)', t.avgHoursToFinal ?? '—', 'Manager → decision')}
+              ${kpiCard('End-to-end (hrs)', t.avgHoursTotal ?? '—', `n = ${t.sampleSize}`)}
+            </div>`
+          : '<p class="text-muted">Not enough decided bookings in this period.</p>';
+
+        const q = new URLSearchParams({ r: '/calendar/ical', from: fromEl.value, to: toEl.value });
+        document.getElementById('ical').href = `${API_ENTRY}?${q.toString()}`;
+      } catch (e) {
+        errEl.textContent = e.message || 'Unable to load reports.';
+        errEl.classList.remove('hidden');
+      }
+    }
 
     window.__pageInit = async function () {
-      const r = role();
-      if (r !== 'HR' && r !== 'Administrator') {
-        location.replace('employee-dashboard.html');
-        return;
-      }
-      document.getElementById('page-header').innerHTML = pageHeader({
-        description: 'Utilization, peak hours and approval turnaround for approved and completed bookings.',
-      });
-
-      const fromEl = document.getElementById('from');
-      const toEl = document.getElementById('to');
-      const err = document.getElementById('report-error');
-      // Local dates (toISOString would give the UTC date, which is "yesterday" early in the morning here).
-      const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-      const now = new Date();
-      fromEl.value = ymd(new Date(now.getFullYear(), now.getMonth(), 1));
-      toEl.value = ymd(now);
-
-      async function load() {
-        err.classList.add('hidden');
-        const params = { from: fromEl.value, to: toEl.value };
+      monthRange();
+      document.getElementById('btn-month').addEventListener('click', () => { monthRange(); load(); });
+      document.getElementById('filters').addEventListener('submit', (e) => { e.preventDefault(); load(); });
+      document.getElementById('btn-pdf').addEventListener('click', async () => {
         try {
-          const [util, peak, turn, status] = await Promise.all([
-            getReport('utilization', params),
-            getReport('peak-hours', params),
-            getReport('turnaround', params),
-            getReport('status-summary', params),
-          ]);
-
-          document.getElementById('turnaround').textContent = turn.avgHours != null ? `${turn.avgHours} h` : '—';
-          document.getElementById('turnaround-sample').textContent =
-            turn.sampleSize ? `Based on ${turn.sampleSize} booking${turn.sampleSize === 1 ? '' : 's'}` : 'No decisions in this range';
-
-          document.getElementById('status-mix').innerHTML = (status.statuses || []).map((s) =>
-            `<span class="text-xs border border-rule rounded-sm px-2 py-1">${escapeHtml(s.status)}: <strong>${escapeHtml(String(s.count))}</strong></span>`
-          ).join('') || '<span class="text-sm text-muted">No bookings in this range</span>';
-
-          const hours = (peak.hours || []).filter((h) => h.hour >= 6 && h.hour <= 20);
-          const max = Math.max(1, ...hours.map((h) => h.count));
-          document.getElementById('peak-hours').innerHTML = hours.map((h) => {
-            const pct = Math.round((h.count / max) * 100);
-            return `<div class="flex-1 flex flex-col items-center justify-end gap-1 h-full" title="${escapeHtml(h.label)}: ${h.count}">
-              <span class="text-[10px] text-muted">${h.count || ''}</span>
-              <div class="w-full bg-accent/60 rounded-t-sm" style="height:${Math.max(3, pct * 0.8)}%"></div>
-              <span class="text-[10px] text-muted">${h.hour}</span>
-            </div>`;
-          }).join('');
-
-          document.getElementById('util-body').innerHTML = (util.rows || []).map((row) => `
-            <tr class="border-b border-rule">
-              <td class="py-2 pr-4">${escapeHtml(row.venueName || '—')}</td>
-              <td class="py-2 pr-4">${escapeHtml(row.departmentName || '—')}</td>
-              <td class="py-2 pr-4">${escapeHtml(String(row.bookingCount))}</td>
-              <td class="py-2 pr-4">${escapeHtml(String(row.totalHours))}</td>
-              <td class="py-2">${escapeHtml(String(row.avgAttendees))}</td>
-            </tr>`).join('') || '<tr><td colspan="5" class="py-3 text-muted">No data in this range</td></tr>';
-
-          document.getElementById('ical').href =
-            `/venue_booking_system/backend/api/index.php?r=${encodeURIComponent('/calendar/ical')}&from=${fromEl.value}&to=${toEl.value}`;
+          await downloadReportPdf(params());
+          toast('PDF download started.', 'success');
         } catch (e) {
-          err.textContent = e.message || 'Failed to load reports.';
-          err.classList.remove('hidden');
+          toast(e.message || 'PDF export failed.', 'error');
         }
-      }
-
-      document.getElementById('refresh').addEventListener('click', load);
+      });
       await load();
     };
   </script>

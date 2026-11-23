@@ -30,6 +30,7 @@ class Settings
         'app_base_url'            => ['',      'Public address of the app for links in e-mails, e.g. https://booking.company.local/venue_booking_system/pages (empty = detect automatically)'],
         'recurring_max_count'     => ['52',    'Maximum instances generated for a recurring series'],
         'approval_rules_enabled'  => ['0',     '1 = use ApprovalRules table instead of hard-coded role map'],
+        'final_validator_user_ids' => ['',     'Comma-separated UserIds of final validators for booking decisions (empty = all HR users)'],
         'venue_hours_enabled'     => ['1',     '1 = enforce per-venue operating hours when set'],
         'manager_sla_days'        => ['3',     'Days before Pending Manager auto-escalates to HR (0 = off)'],
         'max_revisions'           => ['2',     'Max revision cycles before final decision required'],

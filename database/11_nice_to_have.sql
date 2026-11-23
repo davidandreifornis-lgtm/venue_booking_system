@@ -96,6 +96,7 @@ BEGIN
   VALUES
     (N'Manager validates department requests', N'Manager', N'Pending Manager Validation', NULL, 10),
     (N'HR decides after manager', N'HR', N'Pending HR Decision', NULL, 20),
+    (N'Final Validator decides after manager', N'FinalValidator', N'Pending HR Decision', NULL, 20),
     (N'Admin can decide any stage', N'Administrator', N'Pending Manager Validation', NULL, 5),
     (N'Admin can decide any stage', N'Administrator', N'Pending HR Decision', NULL, 5);
 END;

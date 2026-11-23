@@ -74,12 +74,15 @@
           <input type="number" name="attendees" id="attendees" min="1" required class="w-full rounded border border-rule bg-paper px-3 py-2.5 text-sm text-ink outline-none focus:border-ink/40 focus:ring-1 focus:ring-ink/10" />
           <p class="field-error mt-1 text-xs text-clay hidden" data-for="attendees"></p>
         </div>
-        <div class="sm:col-span-2">
-          <label class="mb-1.5 block text-[11px] font-medium uppercase tracking-[0.08em] text-muted" for="departmentManagerId">Department manager</label>
-          <select name="departmentManagerId" id="departmentManagerId" required class="w-full rounded border border-rule bg-paper px-3 py-2.5 text-sm text-ink outline-none focus:border-ink/40 focus:ring-1 focus:ring-ink/10">
-            <option value="">Select manager…</option>
-          </select>
-          <p class="field-error mt-1 text-xs text-clay hidden" data-for="departmentManagerId"></p>
+        <div class="sm:col-span-2" id="department-panel">
+          <label class="mb-1.5 block text-[11px] font-medium uppercase tracking-[0.08em] text-muted">Department</label>
+          <input type="hidden" name="departmentId" id="departmentId" value="" />
+          <input type="hidden" name="departmentManagerId" id="departmentManagerId" value="" />
+          <div id="department-summary" class="rounded border border-rule bg-paper px-3 py-2.5 text-sm text-ink">
+            <span class="text-muted">Resolving your department…</span>
+          </div>
+          <p class="field-error mt-1 text-xs text-clay hidden" data-for="departmentId"></p>
+          <p class="mt-1 text-xs text-muted" id="department-hint">Your request is forwarded automatically to the manager of your department.</p>
         </div>
         <div class="sm:col-span-2">
           <span class="mb-1.5 block text-[11px] font-medium uppercase tracking-[0.08em] text-muted">Additional requirements</span>
@@ -127,21 +130,125 @@
   </div>
   <script type="module">
     import '../js/app.js';
-    import { getVenues, getUsers, createBooking, getRequirementOptions, getRequirementAvailability } from '../js/api.js';
-    import { escapeHtml, debounce } from '../js/utils.js';
+    import { getVenues, getUsers, createBooking, getRequirementOptions, getRequirementAvailability, getDepartments, setMyDepartment } from '../js/api.js';
+    import { escapeHtml, debounce, formatDate, formatTime } from '../js/utils.js';
     import { pageHeader } from '../js/ui.js';
     import { validateBookingForm } from '../js/validators.js';
     import { mountBookingCalendar } from '../components/booking-calendar.js';
     import { toast } from '../components/toast.js';
-    import { formatDate, formatTime } from '../js/utils.js';
+    import { session, setSession, loadSession } from '../js/auth.js';
+    import { openModal, closeModal } from '../components/modal.js';
 
     window.__pageInit = async function () {
       document.getElementById('page-header').innerHTML = pageHeader({
-        description: 'Submit a venue booking request for manager validation and HR approval.',
+        description: 'Submit a venue booking request. It goes to your department manager, then to the appointed final validator.',
       });
 
       const venueSel = document.getElementById('venueId');
-      const mgrSel = document.getElementById('departmentManagerId');
+      const deptIdInput = document.getElementById('departmentId');
+      const mgrIdInput = document.getElementById('departmentManagerId');
+      const deptSummary = document.getElementById('department-summary');
+      const deptHint = document.getElementById('department-hint');
+
+      // ── Resolve department automatically (or ask once and remember) ──
+      async function resolveDepartment() {
+        let user = session();
+        if (!user) {
+          try { user = await loadSession(); } catch (_) { user = null; }
+        }
+        let departments = [];
+        try {
+          const data = await getDepartments({ active: 1 });
+          departments = Array.isArray(data) ? data : data?.items || [];
+        } catch (_) { departments = []; }
+
+        const byId = new Map(departments.map((d) => [Number(d.id), d]));
+        const managed = (user?.managedDepartments || []).map((d) => ({ id: Number(d.id), name: d.name }));
+
+        // 1) User is registered as manager of one or more departments → pick that, no modal.
+        if (managed.length === 1) {
+          applyDepartment(managed[0].id, managed[0].name, byId.get(managed[0].id)?.managerId, byId.get(managed[0].id)?.managerName, 'You are the manager of this department.');
+          return;
+        }
+        if (managed.length > 1) {
+          // Rare: manages several — still no free-form modal of all depts; pick among managed only.
+          await pickDepartmentModal(managed, 'You manage more than one department. Choose which this booking is for.');
+          return;
+        }
+
+        // 2) Profile already has a department → use it.
+        if (user?.departmentId) {
+          const d = byId.get(Number(user.departmentId));
+          applyDepartment(
+            Number(user.departmentId),
+            user.department || d?.name || 'Your department',
+            d?.managerId,
+            d?.managerName,
+            d?.managerName ? `Forwarded to ${d.managerName} (department manager).` : 'No manager is assigned to this department yet; the request may go straight to the final validator.'
+          );
+          return;
+        }
+
+        // 3) No department on profile → ask once, remember on the server.
+        if (!departments.length) {
+          deptSummary.innerHTML = '<span class="text-clay">No departments are configured. Ask an administrator.</span>';
+          return;
+        }
+        await pickDepartmentModal(
+          departments.map((d) => ({ id: Number(d.id), name: d.name, managerId: d.managerId, managerName: d.managerName })),
+          'Select your department. This is saved on your account so you will not be asked again.'
+        );
+      }
+
+      function applyDepartment(id, name, managerId, managerName, hint) {
+        deptIdInput.value = id || '';
+        mgrIdInput.value = managerId || '';
+        deptSummary.innerHTML = `
+          <div class="flex flex-wrap items-baseline justify-between gap-2">
+            <span class="font-medium">${escapeHtml(name || '—')}</span>
+            ${managerName ? `<span class="text-xs text-muted">Manager: ${escapeHtml(managerName)}</span>` : '<span class="text-xs text-muted">No manager assigned</span>'}
+          </div>`;
+        if (deptHint) deptHint.textContent = hint || 'Your request is forwarded automatically to the manager of your department.';
+      }
+
+      async function pickDepartmentModal(options, message) {
+        const optionsHtml = options.map((o) => `<option value="${o.id}">${escapeHtml(o.name)}</option>`).join('');
+        const bodyHtml = `
+          <p class="text-sm text-muted mb-3">${escapeHtml(message)}</p>
+          <label class="mb-1.5 block text-[11px] font-medium uppercase tracking-[0.08em] text-muted" for="dept-pick">Department</label>
+          <select id="dept-pick" class="w-full rounded border border-rule bg-paper px-3 py-2.5 text-sm">
+            <option value="">Select…</option>
+            ${optionsHtml}
+          </select>
+          <p id="dept-pick-err" class="mt-2 text-xs text-clay hidden"></p>
+          <div class="mt-4 flex justify-end gap-2">
+            <button type="button" id="dept-pick-ok" class="px-4 py-2 text-sm bg-accent text-paper rounded-sm">Save department</button>
+          </div>`;
+        openModal({ title: 'Your department', bodyHtml });
+        document.getElementById('dept-pick-ok').addEventListener('click', async () => {
+          const sel = document.getElementById('dept-pick');
+          const err = document.getElementById('dept-pick-err');
+          const id = Number(sel.value || 0);
+          if (!id) {
+            err.textContent = 'Please choose a department.';
+            err.classList.remove('hidden');
+            return;
+          }
+          const opt = options.find((o) => Number(o.id) === id);
+          try {
+            const updated = await setMyDepartment(id);
+            if (updated) setSession(updated);
+            closeModal();
+            applyDepartment(id, opt?.name, opt?.managerId, opt?.managerName, 'Saved on your account for next time.');
+            toast('Department saved.', 'success');
+          } catch (e) {
+            err.textContent = e.message || 'Could not save department.';
+            err.classList.remove('hidden');
+          }
+        });
+      }
+
+      await resolveDepartment();
 
       const venueCapacityById = new Map();
       try {
@@ -204,16 +311,7 @@
       attendeesInput?.addEventListener('input', checkCapacityLive);
       applyVenueCapacity();
 
-      try {
-        const users = await getUsers({ role: 'Manager' });
-        const ulist = Array.isArray(users) ? users : users?.items || [];
-        ulist.forEach((u) => {
-          const opt = document.createElement('option');
-          opt.value = u.id;
-          opt.textContent = u.name || u.email;
-          mgrSel.appendChild(opt);
-        });
-      } catch {}
+
 
       const form = document.getElementById('booking-form');
       const conflictAlert = document.getElementById('conflict-alert');
@@ -388,7 +486,8 @@
           eventType: form.eventType.value,
           attendees: form.attendees.value,
           venueCapacity: venueCapacityById.get(String(form.venueId.value)) ?? null,
-          departmentManagerId: form.departmentManagerId.value,
+          departmentId: form.departmentId.value || undefined,
+          departmentManagerId: form.departmentManagerId.value || undefined,
           additionalRequirements: form.additionalRequirements.value.trim(),
           requirements: [...document.querySelectorAll('#requirements-box .req-check:checked')].map((c) => ({
             optionId: Number(c.value),
