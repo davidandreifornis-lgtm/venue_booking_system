@@ -86,7 +86,7 @@ class BookingWorkflow
     {
         return match ($status) {
             'Pending Manager Validation', 'Revision Requested' => 'Manager',
-            'Pending HR Decision', 'Manager Validated' => 'HR',
+            'Pending HR Decision', 'Manager Validated' => 'ReviewingOfficer',
             'Reschedule Proposed' => 'Requester',
             default => null,
         };

@@ -251,6 +251,10 @@ export function deactivateUser(id) {
   return request('POST', `/users/${id}/deactivate`);
 }
 
+export function deleteUser(id) {
+  return request('DELETE', `/users/${id}`);
+}
+
 // ── Requirement options ─────────────────────────────────
 export function getRequirementOptions(all = false) {
   return request('GET', `/requirement-options${all ? '?all=1' : ''}`);

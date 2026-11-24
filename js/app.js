@@ -97,8 +97,9 @@ function redirectToDashboard(r) {
   const map = {
     Employee: 'employee-dashboard.html',
     Manager: 'manager-dashboard.html',
-    HR: 'hr-dashboard.html',
-    FinalValidator: 'hr-dashboard.html',
+    ReviewingOfficer: 'reviewing-officer-dashboard.html',
+    HR: 'reviewing-officer-dashboard.html', // legacy
+    FinalValidator: 'reviewing-officer-dashboard.html', // legacy
     Administrator: 'admin-dashboard.html',
   };
   window.location.href = map[r] || 'login.html';

@@ -305,7 +305,7 @@ class BookingService
         try {
             $out['manager_reminders'] = self::sendStageReminders(self::STATUS_PENDING_MANAGER, 'Manager');
             $out['manager_escalated'] = self::escalateOverdueManagerValidations()['escalated'] ?? 0;
-            $out['hr_reminders'] = self::sendStageReminders(self::STATUS_PENDING_HR, 'HR');
+            $out['hr_reminders'] = self::sendStageReminders(self::STATUS_PENDING_HR, 'ReviewingOfficer');
             $out['hr_escalated'] = self::escalateOverdueHrDecisions()['escalated'] ?? 0;
             $out['revision_expired'] = self::expireStaleRevisions();
             $out['proposal_expired'] = self::expireStaleProposals();
@@ -379,7 +379,7 @@ class BookingService
         $stmt = $pdo->prepare($sql);
         $stmt->execute($bind);
         $rows = array_map([self::class, 'mapRow'], $stmt->fetchAll());
-        if (in_array($user['role'] ?? '', ['HR', 'FinalValidator', 'Administrator'], true)) {
+        if (in_array($user['role'] ?? '', ['ReviewingOfficer', 'ReviewingOfficer', 'Administrator'], true)) {
             $rows = self::annotateCompeting($rows);
         }
         return $rows;
@@ -596,7 +596,7 @@ $conflict = self::findConflict(
                 $initial = self::STATUS_PENDING_HR;
                 $mgrId = null;
                 $reachedHrAt = true;
-            } elseif (in_array($user['role'], ['HR', 'FinalValidator', 'Administrator'], true)) {
+            } elseif (in_array($user['role'], ['ReviewingOfficer', 'ReviewingOfficer', 'Administrator'], true)) {
                 $mgrId = null;
                 $initial = self::STATUS_APPROVED;
                 $note = trim((string)($payload['bypassReason'] ?? $payload['reason'] ?? ''));
@@ -843,7 +843,7 @@ $conflict = self::findConflict(
         BookingWorkflow::assertTransition($b['status'], self::STATUS_APPROVED, 'approve');
         // Employees/Managers can never approve their own request. HR/Admin bookings need no approver, so one that is
         // still pending (created before this rule was restored) may be confirmed by its owner.
-        if ($b['requesterId'] === $user['id'] && !in_array($user['role'], ['HR', 'FinalValidator', 'Administrator'], true)) {
+        if ($b['requesterId'] === $user['id'] && !in_array($user['role'], ['ReviewingOfficer', 'ReviewingOfficer', 'Administrator'], true)) {
             Response::error('You cannot approve your own request.', 403);
         }
 
@@ -1111,7 +1111,7 @@ $conflict = self::findConflict(
             if (!$user['departmentId'] || !$b['departmentId'] || (int)$user['departmentId'] !== (int)$b['departmentId']) {
                 Response::error('You can only review requests from your own department.', 403);
             }
-        } elseif (!in_array($user['role'], ['HR', 'FinalValidator', 'Administrator'], true)) {
+        } elseif (!in_array($user['role'], ['ReviewingOfficer', 'ReviewingOfficer', 'Administrator'], true)) {
             Response::error('Forbidden.', 403);
         }
         $notes = trim((string)($payload['notes'] ?? $payload['reason'] ?? ''));
@@ -1128,7 +1128,7 @@ $conflict = self::findConflict(
                 Response::error("Maximum revisions ({$maxRev}) reached. Please approve or decline this request.", 409);
             }
             // Manager comments go to ManagerNotes, HR/Admin comments to HrNotes (column chosen here, not in SQL).
-            $noteCol = in_array($user['role'], ['HR', 'FinalValidator', 'Administrator'], true) ? 'HrNotes' : 'ManagerNotes';
+            $noteCol = in_array($user['role'], ['ReviewingOfficer', 'ReviewingOfficer', 'Administrator'], true) ? 'HrNotes' : 'ManagerNotes';
             $stageSql = self::hasColumn($pdo, 'Bookings', 'StageEnteredAt')
                 ? ', StageEnteredAt = SYSUTCDATETIME(), ReminderCount = 0, LastReminderAt = NULL, IsOverdue = 0'
                 : '';
@@ -1853,7 +1853,7 @@ $conflict = self::findConflict(
     /** Employees and Managers must book N days ahead; HR/Admin create official bookings and are exempt. */
     public static function leadDaysFor(?array $user): int
     {
-        if (!$user || in_array($user['role'] ?? '', ['HR', 'FinalValidator', 'Administrator'], true)) {
+        if (!$user || in_array($user['role'] ?? '', ['ReviewingOfficer', 'ReviewingOfficer', 'Administrator'], true)) {
             return 0;
         }
         return max(0, Settings::int('booking_lead_days', 2));
@@ -1943,8 +1943,8 @@ $conflict = self::findConflict(
         require_once __DIR__ . '/Auth.php';
         // Union of FinalValidator and legacy HR role accounts (both retain decision rights)
         $ids = array_values(array_unique(array_merge(
-            self::usersByRole('FinalValidator'),
-            self::usersByRole('HR')
+            self::usersByRole('ReviewingOfficer'),
+            self::usersByRole('ReviewingOfficer')
         )));
         // Also include any explicitly appointed user ids from settings
         $extra = Auth::finalValidatorIds();
@@ -2002,7 +2002,7 @@ $conflict = self::findConflict(
         if (!$b) {
             return ['position' => null, 'competitors' => []];
         }
-        $isStaff = $viewer && in_array($viewer['role'] ?? '', ['HR', 'FinalValidator', 'Administrator'], true);
+        $isStaff = $viewer && in_array($viewer['role'] ?? '', ['ReviewingOfficer', 'ReviewingOfficer', 'Administrator'], true);
         if ($viewer && !$isStaff) {
             $ownDept = ($viewer['role'] ?? '') === 'Manager' && !empty($viewer['departmentId'])
                 && (int)$viewer['departmentId'] === (int)$b['departmentId'];
@@ -2293,7 +2293,7 @@ $conflict = self::findConflict(
             $viewedNote = '';
             if ($roleCode === 'Manager' && empty($r['ManagerViewedAt'])) {
                 $viewedNote = ' (not yet opened)';
-            } elseif ($roleCode === 'HR' && empty($r['HrViewedAt'])) {
+            } elseif ($roleCode === 'ReviewingOfficer' && empty($r['HrViewedAt'])) {
                 $viewedNote = ' (not yet opened)';
             } else {
                 $viewedNote = ' (opened, awaiting decision)';
@@ -2301,7 +2301,7 @@ $conflict = self::findConflict(
             $targets = [];
             if ($roleCode === 'Manager' && !empty($r['DepartmentManagerId'])) {
                 $targets[] = (int)$r['DepartmentManagerId'];
-            } elseif ($roleCode === 'HR') {
+            } elseif ($roleCode === 'ReviewingOfficer') {
                 $targets = self::finalValidatorUserIds();
                 if (empty($targets)) {
                     $targets = self::usersByRole('Administrator');
@@ -2472,7 +2472,7 @@ $conflict = self::findConflict(
                 "UPDATE dbo.Bookings SET ManagerViewedAt = COALESCE(ManagerViewedAt, SYSUTCDATETIME()),
                     UpdatedAt = SYSUTCDATETIME() WHERE BookingId = ? AND ManagerViewedAt IS NULL"
             )->execute([$id]);
-        } elseif (in_array($role, ['HR', 'FinalValidator', 'Administrator'], true)
+        } elseif (in_array($role, ['ReviewingOfficer', 'ReviewingOfficer', 'Administrator'], true)
             && in_array($status, [self::STATUS_PENDING_HR, self::STATUS_MANAGER_VALIDATED], true)
             && self::hasColumn($pdo, 'Bookings', 'HrViewedAt')
         ) {

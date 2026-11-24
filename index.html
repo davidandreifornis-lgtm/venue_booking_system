@@ -14,8 +14,9 @@
       const map = {
         Employee: 'pages/employee-dashboard.html',
         Manager: 'pages/manager-dashboard.html',
-        HR: 'pages/hr-dashboard.html',
-        Administrator: 'pages/admin-dashboard.html',
+        ReviewingOfficer: 'pages/reviewing-officer-dashboard.html',
+        HR: 'pages/reviewing-officer-dashboard.html', // legacy,
+        Administrator: 'pages/admin-dashboard.html'   
       };
       window.location.replace(map[role()] || 'pages/login.html');
     }

@@ -19,3 +19,7 @@ export function updateUser(id, payload) {
 export function deactivateUser(id) {
   return api.deactivateUser(id);
 }
+
+export function deleteUser(id) {
+  return api.deleteUser(id);
+}

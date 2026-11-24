@@ -50,12 +50,12 @@
       });
       const el = document.getElementById('pending-table');
       const r = role();
-      const status = r === 'Manager' ? 'Pending Manager Validation' : (r === 'HR' || r === 'FinalValidator' || r === 'Administrator') ? 'Pending HR Decision' : undefined;
+      const status = r === 'Manager' ? 'Pending Manager Validation' : (r === 'ReviewingOfficer' || r === 'ReviewingOfficer' || r === 'ReviewingOfficer' || r === 'FinalValidator' || r === 'Administrator') ? 'Pending Review Decision' : undefined;
       try {
         const data = await getBookings(status ? { status } : {});
         const list = Array.isArray(data) ? data : data?.items || [];
-        const isHr = r === 'HR' || r === 'FinalValidator' || r === 'Administrator';
-        // HR queue: the request that reached HR first (manager validation time) comes first.
+        const isHr = r === 'ReviewingOfficer' || r === 'ReviewingOfficer' || r === 'ReviewingOfficer' || r === 'FinalValidator' || r === 'Administrator';
+        // Reviewing Officer queue: the request that reached final review first (manager validation time) comes first.
         if (isHr) {
           list.sort((a, b) => (a.hrQueuedAt || '9999').localeCompare(b.hrQueuedAt || '9999') || a.id - b.id);
         }
@@ -69,7 +69,7 @@
         ];
         if (isHr) {
           columns.splice(5, 0,
-            { key: 'hrQueuedAt', label: 'Reached HR', render: (row) => (row.hrQueuedAt ? formatDateTime(row.hrQueuedAt) : '—') },
+            { key: 'hrQueuedAt', label: 'Reached final review', render: (row) => (row.hrQueuedAt ? formatDateTime(row.hrQueuedAt) : '—') },
             {
               key: 'competing', label: 'Same-time requests', sortable: false,
               render: (row) => {
@@ -77,7 +77,7 @@
                 if (!c.length) return '—';
                 const refs = c.map((x) => escapeHtml(x.ref)).join(', ');
                 return `<span class="text-clay">Competes with ${refs}</span>`
-                  + (row.firstInLine ? ' <strong class="text-xs">· reached HR first</strong>' : '');
+                  + (row.firstInLine ? ' <strong class="text-xs">· reached final review first</strong>' : '');
               },
             },
           );

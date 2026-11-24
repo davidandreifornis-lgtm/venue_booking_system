@@ -25,9 +25,9 @@ const NAV = {
     { section: 'Account' },
     { href: 'notifications.html', label: 'Notifications', icon: 'bell' },
   ],
-  HR: [
+  ReviewingOfficer: [
     { section: 'Overview' },
-    { href: 'hr-dashboard.html', label: 'Dashboard', icon: 'dash' },
+    { href: 'reviewing-officer-dashboard.html', label: 'Dashboard', icon: 'dash' },
     { href: 'pending-requests.html', label: 'Pending Decisions', icon: 'inbox' },
     { href: 'all-bookings.html', label: 'All Bookings', icon: 'list' },
     { href: 'calendar.html', label: 'Calendar', icon: 'cal' },
@@ -36,9 +36,9 @@ const NAV = {
     { section: 'Account' },
     { href: 'notifications.html', label: 'Notifications', icon: 'bell' },
   ],
-  FinalValidator: [
+  FinalValidator: [ // legacy alias -> same as ReviewingOfficer
     { section: 'Overview' },
-    { href: 'hr-dashboard.html', label: 'Dashboard', icon: 'dash' },
+    { href: 'reviewing-officer-dashboard.html', label: 'Dashboard', icon: 'dash' },
     { href: 'pending-requests.html', label: 'Pending Decisions', icon: 'inbox' },
     { href: 'all-bookings.html', label: 'All Bookings', icon: 'list' },
     { href: 'calendar.html', label: 'Calendar', icon: 'cal' },

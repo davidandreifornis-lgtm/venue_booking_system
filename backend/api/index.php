@@ -426,6 +426,19 @@ function route(string $method, string $path, array $body): void
         if (!$roleId) {
             Response::error('Invalid role.', 422);
         }
+        // Normalize role aliases for department rules
+        $roleAliases = ['FinalValidator' => 'ReviewingOfficer', 'HR' => 'ReviewingOfficer', 'Admin' => 'Administrator'];
+        $roleNorm = $roleAliases[$role] ?? $role;
+        $deptIdCreate = null;
+        if (in_array($roleNorm, ['Employee', 'Manager'], true)) {
+            $deptIdCreate = isset($body['departmentId']) && $body['departmentId'] !== '' && $body['departmentId'] !== null
+                ? (int)$body['departmentId']
+                : null;
+            if (!$deptIdCreate) {
+                Response::error('Department is required for employees and managers.', 422);
+            }
+        }
+
         $hash = password_hash($password, PASSWORD_BCRYPT);
         $pdo = Database::pdo();
         try {
@@ -433,9 +446,14 @@ function route(string $method, string $path, array $body): void
                 "INSERT INTO dbo.Users (Email, PasswordHash, FullName, RoleId, DepartmentId)
                  OUTPUT INSERTED.UserId VALUES (?, ?, ?, ?, ?)"
             );
-            $stmt->execute([$email, $hash, $name, $roleId, $body['departmentId'] ?? null]);
+            $stmt->execute([$email, $hash, $name, $roleId, $deptIdCreate]);
             $id = (int)$stmt->fetchColumn();
-            ActivityLog::write($user['id'], $user['email'], 'user.create', 'user', (string)$id, ['email' => $email, 'role' => $role]);
+            if ($roleNorm === 'Manager' && $deptIdCreate) {
+                $pdo->prepare(
+                    'UPDATE dbo.Departments SET ManagerUserId = ?, UpdatedAt = SYSUTCDATETIME() WHERE DepartmentId = ?'
+                )->execute([$id, $deptIdCreate]);
+            }
+            ActivityLog::write($user['id'], $user['email'], 'user.create', 'user', (string)$id, ['email' => $email, 'role' => $roleNorm, 'departmentId' => $deptIdCreate]);
             Response::json(getUser($id), 201);
         } catch (PDOException $e) {
             Response::error('Email already exists.', 409);
@@ -469,7 +487,17 @@ function route(string $method, string $path, array $body): void
         if (!$target) {
             Response::error('Not found.', 404);
         }
-        $demote = $target['role'] === 'Administrator' && isset($body['role']) && $body['role'] !== 'Administrator';
+        $newRoleCode = null;
+        if (isset($body['role'])) {
+            // Resolve normalized code for last-admin protection
+            $aliases = [
+                'FinalValidator' => 'ReviewingOfficer',
+                'HR' => 'ReviewingOfficer',
+                'Admin' => 'Administrator',
+            ];
+            $newRoleCode = $aliases[$body['role']] ?? $body['role'];
+        }
+        $demote = $target['role'] === 'Administrator' && $newRoleCode !== null && $newRoleCode !== 'Administrator';
         $deact = $target['role'] === 'Administrator' && isset($body['isActive']) && !$body['isActive'];
         if ($demote || $deact) {
             $cnt = (int)$pdo->query(
@@ -483,24 +511,65 @@ function route(string $method, string $path, array $body): void
         if (isset($body['isActive'])) {
             $pdo->prepare('UPDATE dbo.Users SET IsActive = ? WHERE UserId = ?')->execute([$body['isActive'] ? 1 : 0, $id]);
         }
-        $pdo->prepare(
-            "UPDATE dbo.Users SET
-                FullName = COALESCE(?, FullName),
-                DepartmentId = COALESCE(?, DepartmentId),
-                RoleId = COALESCE(?, RoleId),
-                UpdatedAt = SYSUTCDATETIME()
-             WHERE UserId = ?"
-        )->execute([
-            isset($body['name']) ? trim($body['name']) : null,
-            $body['departmentId'] ?? null,
-            $roleId,
-            $id,
-        ]);
+
+        // Department: keep for Employee and Manager; clear for Admin / Reviewing Officer.
+        // Use array_key_exists so explicit null clears the column (COALESCE would keep old value).
+        $deptId = null;
+        $setDept = false;
+        $effectiveRole = $newRoleCode ?? $target['role'];
+        if (array_key_exists('departmentId', $body) || $newRoleCode !== null) {
+            $setDept = true;
+            if (in_array($effectiveRole, ['Employee', 'Manager'], true)) {
+                $deptId = isset($body['departmentId']) && $body['departmentId'] !== '' && $body['departmentId'] !== null
+                    ? (int)$body['departmentId']
+                    : null;
+                // Require department when creating/switching to Employee or Manager
+                if ($deptId === null && ($newRoleCode !== null || array_key_exists('departmentId', $body))) {
+                    Response::error('Department is required for employees and managers.', 422);
+                }
+            } else {
+                $deptId = null;
+            }
+        }
+
+        $sets = ['UpdatedAt = SYSUTCDATETIME()'];
+        $bind = [];
+        if (isset($body['name'])) {
+            $sets[] = 'FullName = ?';
+            $bind[] = trim((string)$body['name']);
+        }
+        if ($setDept) {
+            $sets[] = 'DepartmentId = ?';
+            $bind[] = $deptId;
+        }
+        if ($roleId !== null) {
+            $sets[] = 'RoleId = ?';
+            $bind[] = $roleId;
+        }
+        $bind[] = $id;
+        $pdo->prepare('UPDATE dbo.Users SET ' . implode(', ', $sets) . ' WHERE UserId = ?')->execute($bind);
+
         if (!empty($body['password'])) {
             $pdo->prepare('UPDATE dbo.Users SET PasswordHash = ?, UpdatedAt = SYSUTCDATETIME() WHERE UserId = ?')
                 ->execute([password_hash($body['password'], PASSWORD_BCRYPT), $id]);
         }
-        ActivityLog::write($user['id'], $user['email'], 'user.update', 'user', (string)$id, ['passwordChanged' => !empty($body['password']), 'role' => $body['role'] ?? null]);
+        ActivityLog::write($user['id'], $user['email'], 'user.update', 'user', (string)$id, [
+            'passwordChanged' => !empty($body['password']),
+            'role' => $newRoleCode ?? ($body['role'] ?? null),
+            'departmentId' => $setDept ? $deptId : null,
+        ]);
+
+        // When promoting/assigning a Manager to a department, also set that department's ManagerUserId
+        if ($effectiveRole === 'Manager' && $deptId) {
+            $pdo->prepare(
+                'UPDATE dbo.Departments SET ManagerUserId = ?, UpdatedAt = SYSUTCDATETIME() WHERE DepartmentId = ?'
+            )->execute([$id, $deptId]);
+            ActivityLog::write($user['id'], $user['email'], 'department.assign_manager', 'department', (string)$deptId, [
+                'managerId' => $id,
+                'via' => 'user.update',
+            ]);
+        }
+
         Response::json(getUser($id));
     }
     if (preg_match('#^/users/(\d+)/deactivate$#', $path, $m) && $method === 'POST') {
@@ -527,6 +596,74 @@ function route(string $method, string $path, array $body): void
             $out['reassignedBookings'] = $reassign['reassigned'] ?? 0;
         }
         Response::json($out);
+    }
+
+    // Permanently remove a user (admin only). Cleans optional FKs; blocks if user is requester of bookings.
+    if (preg_match('#^/users/(\d+)$#', $path, $m) && $method === 'DELETE') {
+        $user = Auth::requireUser();
+        Permissions::require($user, 'user.manage');
+        $id = (int)$m[1];
+        if ($id === (int)$user['id']) {
+            Response::error('You cannot delete your own account.', 409);
+        }
+        $pdo = Database::pdo();
+        $target = getUser($id);
+        if (!$target) {
+            Response::error('Not found.', 404);
+        }
+        if ($target['role'] === 'Administrator') {
+            $cnt = (int)$pdo->query(
+                "SELECT COUNT(*) FROM dbo.Users u INNER JOIN dbo.Roles r ON r.RoleId = u.RoleId
+                 WHERE r.RoleCode = 'Administrator' AND u.IsActive = 1"
+            )->fetchColumn();
+            if ($cnt <= 1) {
+                Response::error('Cannot delete the last active Administrator.', 409);
+            }
+        }
+        // Block if this user owns any bookings (RequesterUserId is NOT NULL)
+        $stmtBc = $pdo->prepare('SELECT COUNT(*) FROM dbo.Bookings WHERE RequesterUserId = ?');
+        $stmtBc->execute([$id]);
+        $bookingCount = (int)$stmtBc->fetchColumn();
+        if ($bookingCount > 0) {
+            Response::error(
+                "Cannot delete this user: they are the requester on {$bookingCount} booking(s). Deactivate them instead, or reassign those bookings first.",
+                409
+            );
+        }
+
+        $pdo->beginTransaction();
+        try {
+            // Escalade pending approvals assigned to this user
+            $reassign = BookingService::onApproverDeactivated($id);
+
+            // Null optional booking references
+            $pdo->prepare('UPDATE dbo.Bookings SET DepartmentManagerId = NULL WHERE DepartmentManagerId = ?')->execute([$id]);
+            $pdo->prepare('UPDATE dbo.Bookings SET ValidatedByUserId = NULL WHERE ValidatedByUserId = ?')->execute([$id]);
+            $pdo->prepare('UPDATE dbo.Bookings SET DecidedByUserId = NULL WHERE DecidedByUserId = ?')->execute([$id]);
+            $pdo->prepare('UPDATE dbo.Bookings SET CancelledByUserId = NULL WHERE CancelledByUserId = ?')->execute([$id]);
+
+            // History / activity / notifications / sessions
+            $pdo->prepare('UPDATE dbo.BookingHistory SET ChangedByUserId = NULL WHERE ChangedByUserId = ?')->execute([$id]);
+            $pdo->prepare('UPDATE dbo.ActivityLogs SET ActorUserId = NULL WHERE ActorUserId = ?')->execute([$id]);
+            $pdo->prepare('DELETE FROM dbo.Notifications WHERE UserId = ?')->execute([$id]);
+            if ($pdo->query("SELECT OBJECT_ID(N'dbo.UserSessions', N'U')")->fetchColumn()) {
+                $pdo->prepare('DELETE FROM dbo.UserSessions WHERE UserId = ?')->execute([$id]);
+            }
+            $pdo->prepare('UPDATE dbo.Departments SET ManagerUserId = NULL WHERE ManagerUserId = ?')->execute([$id]);
+
+            $pdo->prepare('DELETE FROM dbo.Users WHERE UserId = ?')->execute([$id]);
+            $pdo->commit();
+        } catch (Throwable $e) {
+            $pdo->rollBack();
+            Response::error('Unable to delete user due to related records. Deactivate them instead.', 409);
+        }
+
+        ActivityLog::write($user['id'], $user['email'], 'user.delete', 'user', (string)$id, [
+            'email' => $target['email'],
+            'role' => $target['role'],
+            'reassignedBookings' => $reassign['reassigned'] ?? 0,
+        ]);
+        Response::json(['ok' => true, 'id' => $id, 'reassignedBookings' => $reassign['reassigned'] ?? 0]);
     }
 
     // Departments
@@ -1016,22 +1153,32 @@ function getUser(int $id): ?array
 function roleId(string $code): ?int
 {
     $pdo = Database::pdo();
+    // UI may still send FinalValidator / HR; map to ReviewingOfficer after role restructure
+    $aliases = [
+        'FinalValidator' => 'ReviewingOfficer',
+        'HR' => 'ReviewingOfficer',
+        'Final Validator' => 'ReviewingOfficer',
+        'Reviewing Officer' => 'ReviewingOfficer',
+        'Admin' => 'Administrator',
+        'Administrator' => 'Administrator',
+        'Manager' => 'Manager',
+        'Employee' => 'Employee',
+        'ReviewingOfficer' => 'ReviewingOfficer',
+    ];
+    $normalized = $aliases[$code] ?? $code;
+
     $stmt = $pdo->prepare('SELECT RoleId FROM dbo.Roles WHERE RoleCode = ?');
-    $stmt->execute([$code]);
+    $stmt->execute([$normalized]);
     $id = $stmt->fetchColumn();
     if ($id !== false) {
         return (int)$id;
     }
-    // Auto-provision FinalValidator role if migration 14 has not been run yet
-    if ($code === 'FinalValidator') {
+    // Auto-provision ReviewingOfficer if migration has not been run yet
+    if ($normalized === 'ReviewingOfficer') {
         try {
-            $exists = $pdo->query("SELECT 1 FROM dbo.Roles WHERE RoleId = 5")->fetchColumn();
-            if (!$exists) {
-                $pdo->exec("INSERT INTO dbo.Roles (RoleId, RoleCode, RoleName) VALUES (5, N'FinalValidator', N'Final Validator')");
-            } else {
-                $pdo->exec("INSERT INTO dbo.Roles (RoleCode, RoleName) VALUES (N'FinalValidator', N'Final Validator')");
-            }
-            $stmt->execute([$code]);
+            $pdo->exec("IF NOT EXISTS (SELECT 1 FROM dbo.Roles WHERE RoleCode = N'ReviewingOfficer')
+                INSERT INTO dbo.Roles (RoleId, RoleCode, RoleName) VALUES (3, N'ReviewingOfficer', N'Reviewing Officer')");
+            $stmt->execute(['ReviewingOfficer']);
             $id = $stmt->fetchColumn();
             return $id !== false ? (int)$id : null;
         } catch (Throwable $e) {

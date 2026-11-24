@@ -369,9 +369,8 @@ PRINT N'Schema created.';
 INSERT INTO dbo.Roles (RoleId, RoleCode, RoleName) VALUES
   (1, N'Employee',      N'Employee'),
   (2, N'Manager',       N'Manager'),
-  (3, N'HR',            N'HR'),
-  (4, N'Administrator', N'Administrator'),
-  (5, N'FinalValidator', N'Final Validator');
+  (3, N'ReviewingOfficer', N'Reviewing Officer'),
+  (4, N'Administrator', N'Administrator')
 
 INSERT INTO dbo.Settings (SettingKey, SettingValue, Description) VALUES
   (N'min_duration_minutes',       N'30',     N'Minimum booking duration (minutes)'),
@@ -386,7 +385,7 @@ INSERT INTO dbo.Settings (SettingKey, SettingValue, Description) VALUES
   (N'reminder_hours_before',      N'24',     N'Reminder hours before event'),
   (N'equipment_buffer_minutes',   N'30',     N'Turnaround before shared equipment can be reused'),
   (N'equipment_reserve_pending',  N'0',      N'1 = pending also reserve equipment stock'),
-  (N'conflict_auto_action',       N'reschedule', N'When HR approves: reschedule competing HR-queue requests or decline'),
+  (N'conflict_auto_action',       N'reschedule', N'When Reviewing Officer approves: reschedule competing HR-queue requests or decline'),
   (N'email_enabled',              N'0',      N'1 = attempt to send e-mail for notifications'),
   (N'email_from',                 N'noreply@company.local', N'From address for notification e-mails'),
   (N'email_smtp_host',            N'',       N'SMTP host (empty = PHP mail())'),
@@ -396,9 +395,9 @@ INSERT INTO dbo.Settings (SettingKey, SettingValue, Description) VALUES
   (N'recurring_max_count',        N'52',     N'Max instances for a recurring series'),
   (N'approval_rules_enabled',     N'0',      N'1 = use ApprovalRules table (0 = hard-coded roles)'),
   (N'venue_hours_enabled',        N'1',      N'1 = enforce per-venue hours when set'),
-  (N'manager_sla_days',           N'3',      N'Days before Pending Manager auto-escalates to HR (0 = off)'),
+  (N'manager_sla_days',           N'3',      N'Days before Pending Manager auto-escalates to Reviewing Officer (0 = off)'),
   (N'max_revisions',              N'2',      N'Max revision cycles before final decision required'),
-  (N'slot_policy',                N'queue',  N'queue = first to reach HR wins; hold_pending = pending blocks'),
+  (N'slot_policy',                N'queue',  N'queue = first to reach Reviewing Officer wins; hold_pending = pending blocks'),
   (N'auto_complete_enabled',      N'1',      N'1 = past Approved/Rescheduled become Completed');
 
 INSERT INTO dbo.Departments (Name) VALUES
@@ -419,8 +418,8 @@ DECLARE @HEmployee NVARCHAR(255) = N'$2y$10$YjJ1/s9l9niYpE1cOCpMjOe4vVnPiJNJUX6o
 INSERT INTO dbo.Users (Email, PasswordHash, FullName, RoleId, DepartmentId) VALUES
   (N'admin@company.local',    @HAdmin,    N'System Administrator', 4, NULL),
   (N'admin',                  @HAdmin,    N'System Administrator', 4, NULL),
-  (N'hr@company.local',       @HHr,       N'HR Officer',           3, @DeptHR),
-  (N'hr',                     @HHr,       N'HR Officer',           3, @DeptHR),
+  (N'hr@company.local',       @HHr,       N'Reviewing Officer',           3, @DeptHR),
+  (N'hr',                     @HHr,       N'Reviewing Officer',           3, @DeptHR),
   (N'manager@company.local',  @HManager,  N'Engineering Manager',  2, @DeptEng),
   (N'manager',                @HManager,  N'Engineering Manager',  2, @DeptEng),
   (N'employee@company.local', @HEmployee, N'Engineering Employee', 1, @DeptEng),
@@ -447,8 +446,8 @@ INSERT INTO dbo.RequirementOptions (Name, Description, MaxQuantity, SortOrder, T
 
 INSERT INTO dbo.ApprovalRules (Name, RoleCode, Stage, DepartmentId, SortOrder) VALUES
   (N'Manager validates department requests', N'Manager',       N'Pending Manager Validation', NULL, 10),
-  (N'HR decides after manager',              N'HR',            N'Pending HR Decision',        NULL, 20),
-  (N'Final Validator decides after manager', N'FinalValidator', N'Pending HR Decision',        NULL, 20),
+  (N'Reviewing Officer decides after manager',              N'ReviewingOfficer',            N'Pending HR Decision',        NULL, 20),
+  (N'Final Validator decides after manager', N'ReviewingOfficer', N'Pending HR Decision',        NULL, 20),
   (N'Admin can decide any stage',            N'Administrator', N'Pending Manager Validation', NULL, 5),
   (N'Admin can decide any stage',            N'Administrator', N'Pending HR Decision',        NULL, 5);
 

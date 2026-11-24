@@ -138,7 +138,7 @@ function renderFromStatus(booking) {
     });
   } else if (['Pending HR Decision', 'Manager Validated'].includes(status)) {
     events.push({
-      label: 'HR Review',
+      label: 'Reviewing Officer Review',
       done: false,
       timestamp: null,
       actor: null,

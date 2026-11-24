@@ -94,27 +94,27 @@
 
       const r = role();
       const sess = session();
-      // Final validator is configured in admin settings (user id). When set, that user (and Administrators) decide;
+      // Reviewing Officer is configured in admin settings (user id). When set, that user (and Administrators) decide;
       // otherwise HR and Administrators keep the existing behaviour.
       const finalValidatorIds = Array.isArray(sess?.finalValidatorUserIds)
         ? sess.finalValidatorUserIds.map(Number)
         : [];
-      const isFinalValidator = sess?.isFinalValidator
+      const isReviewingOfficer = sess?.isReviewingOfficer
         || r === 'Administrator'
         || (finalValidatorIds.length
           ? finalValidatorIds.includes(Number(sess?.id))
-          : r === 'HR');
+          : r === 'ReviewingOfficer' || r === 'ReviewingOfficer');
       const canManagerAct = r === 'Manager' && booking.status === 'Pending Manager Validation';
       const isOwner = sess?.id === booking.requesterId;
-      const canHrAct = isFinalValidator && ['Pending HR Decision', 'Manager Validated'].includes(booking.status);
+      const canHrAct = isReviewingOfficer && ['Pending Review Decision', 'Manager Validated'].includes(booking.status);
       // The requester answers a reschedule proposal / edits a returned request from this same Actions panel.
       const ownerCanAct = isOwner && ['Reschedule Proposed', 'Revision Requested'].includes(booking.status);
-      // Final validator / Admin can pull an already-confirmed booking in an emergency (never their own).
-      const canOverride = isFinalValidator && !isOwner
+      // Reviewing Officer / Admin can pull an already-confirmed booking in an emergency (never their own).
+      const canOverride = isReviewingOfficer && !isOwner
         && ['Approved', 'Rescheduled', 'Reschedule Proposed'].includes(booking.status) && booking.phase !== 'done';
       const showActions = canHrAct || canManagerAct || ownerCanAct || canOverride;
       let queueHtml = '';
-      if (['Pending HR Decision', 'Manager Validated', 'Pending Manager Validation'].includes(booking.status)) {
+      if (['Pending Review Decision', 'Manager Validated', 'Pending Manager Validation'].includes(booking.status)) {
         try {
           const q = await getBookingQueue(id);
           if (q && (q.position != null || q.ahead != null)) {
@@ -125,7 +125,7 @@
         } catch (_) { /* optional */ }
       }
 
-      const finalLabel = finalValidatorIds.length ? 'Final validator' : 'HR';
+      const finalLabel = finalValidatorIds.length ? 'Reviewing Officer' : 'ReviewingOfficer';
 
       const dl = (label, value) => `
         <div class="py-3 border-b border-rule">
@@ -243,7 +243,7 @@
 
       if (isOwner && booking.status === 'Reschedule Proposed' && actionBar) {
         actionBar.innerHTML = `
-          <p class="w-full text-sm mb-2">HR proposed: <strong>${formatDate(booking.proposedDate)}</strong>, ${formatTime(booking.proposedStartTime)} – ${formatTime(booking.proposedEndTime)}${booking.proposalNotes ? ' — ' + escapeHtml(booking.proposalNotes) : ''}</p>
+          <p class="w-full text-sm mb-2">Reviewing Officer proposed: <strong>${formatDate(booking.proposedDate)}</strong>, ${formatTime(booking.proposedStartTime)} – ${formatTime(booking.proposedEndTime)}${booking.proposalNotes ? ' — ' + escapeHtml(booking.proposalNotes) : ''}</p>
           <button type="button" id="act-accept" class="px-4 py-2 text-sm bg-accent text-paper rounded-sm">Accept new schedule</button>
           <button type="button" id="act-refuse" class="px-4 py-2 text-sm border border-clay text-clay rounded-sm">Reject (booking will be declined)</button>`;
         document.getElementById('act-accept').addEventListener('click', () => run(() => respondReschedule(id, { accept: true }), `You accepted the new schedule for ${booking.ref}.`));
@@ -398,8 +398,8 @@
             ${heldBy ? `<div class="mb-3 rounded-sm border border-clay/40 bg-clay/5 p-3 text-sm text-clay">This time is already held by <strong>${escapeHtml(heldBy.ref)}</strong>. Approval will be refused unless that booking is cancelled or moved first.</div>` : ''}
             ${competing.length ? `<div class="mb-3 rounded-sm border border-rule bg-rule/20 p-3 text-sm">
               <p class="mb-1">Approving this will automatically handle ${competing.length} competing request${competing.length > 1 ? 's' : ''} for the same time. ${competing.length > 1 ? 'They' : 'It'} will be ${verb}:</p>
-              <ul class="list-disc pl-5">${competing.map((c) => `<li>${escapeHtml(c.ref)} — ${escapeHtml(c.requesterName)}${c.validatedFirst ? ' <strong>(reached HR before this request)</strong>' : ''}</li>`).join('')}</ul>
-              ${reachedFirst ? '<p class="mt-2 text-xs text-muted">Normally the request that reached HR first is approved. You can still approve this one — HR has the final say.</p>' : ''}
+              <ul class="list-disc pl-5">${competing.map((c) => `<li>${escapeHtml(c.ref)} — ${escapeHtml(c.requesterName)}${c.validatedFirst ? ' <strong>(reached final review before this request)</strong>' : ''}</li>`).join('')}</ul>
+              ${reachedFirst ? '<p class="mt-2 text-xs text-muted">Normally the request that reached final review first is approved. You can still approve this one — HR has the final say.</p>' : ''}
             </div>` : ''}`;
           openModal({
             title: 'Approve this booking?',
@@ -429,7 +429,7 @@
           openModal({
             title: 'Decline booking',
             bodyHtml: `
-              <label class="block text-[11px] uppercase tracking-[0.08em] text-muted mb-1.5">HR reason (required)</label>
+              <label class="block text-[11px] uppercase tracking-[0.08em] text-muted mb-1.5">Reviewing Officer reason (required)</label>
               <textarea id="hr-reason" rows="3" class="w-full border border-rule rounded-sm px-3 py-2 text-sm" required></textarea>
               <p id="decline-err" class="text-xs text-clay mt-1 hidden">Reason is required.</p>
             `,
@@ -469,7 +469,7 @@
                   <input type="time" id="rs-end" class="w-full border border-rule rounded-sm px-3 py-2 text-sm" required />
                 </div>
               </div>
-              <label class="block text-[11px] uppercase tracking-[0.08em] text-muted mb-1.5">HR reason (required)</label>
+              <label class="block text-[11px] uppercase tracking-[0.08em] text-muted mb-1.5">Reviewing Officer reason (required)</label>
               <textarea id="rs-reason" rows="2" class="w-full border border-rule rounded-sm px-3 py-2 text-sm" required></textarea>
               <p id="rs-err" class="text-xs text-clay mt-1 hidden">All fields are required.</p>
             `,

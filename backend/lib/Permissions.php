@@ -18,21 +18,14 @@ class Permissions
             'notification.own',
             'user.list_managers',
         ],
-        'HR' => [
+        'ReviewingOfficer' => [
             'booking.create', 'booking.view_all', 'booking.decide', // approve / decline / reschedule
             'booking.override', // emergency: move or cancel an already-approved booking
             'venue.list', 'venue.view', 'venue.availability',
             'notification.own',
             'reports.view',
         ],
-        // Final Validator is the appointed decision role (replaces hard-coded HR in the UI).
-        'FinalValidator' => [
-            'booking.create', 'booking.view_all', 'booking.decide',
-            'booking.override',
-            'venue.list', 'venue.view', 'venue.availability',
-            'notification.own',
-            'reports.view',
-        ],
+        // FinalValidator consolidated into ReviewingOfficer
         'Administrator' => [
             'booking.create', 'booking.view_all', 'booking.decide', 'booking.validate', 'booking.cancel_any',
             'booking.override',
@@ -52,7 +45,7 @@ class Permissions
         // Appointed final validator (admin setting) may decide / override even if their role is not HR.
         if (in_array($action, ['booking.decide', 'booking.override', 'booking.view_all'], true)) {
             require_once __DIR__ . '/Auth.php';
-            if (Auth::isFinalValidator($user)) {
+            if (Auth::isReviewingOfficer($user)) {
                 return true;
             }
         }

@@ -20,9 +20,10 @@ export async function loadSession() {
     if (_session === null || _session === undefined) {
       _session = null;
     }
-  } catch {
-    _session = null;
-  }
+    } catch (error) {
+      console.error('Session loading failed:', error);
+      _session = null;
+    }
   emit('session:change', _session);
   return _session;
 }

@@ -2,7 +2,7 @@
   Seed data — Venue Booking System (SQL Server / Navicat)
   Demo logins (LOCAL / DEV ONLY — change or disable before production):
     admin    / Admin@2026!  -> Administrator
-    hr       / Hr@2026!xx   -> HR
+    hr       / Hr@2026!xx   -> Reviewing Officer (login remains 'hr' for compatibility)
     manager  / Mgr@2026!x   -> Manager (Engineering)
     employee / Emp@2026!x   -> Employee (Engineering)
   Password policy in app: min 10 chars, letter + number.
@@ -11,7 +11,7 @@
 USE VenueBooking;
 GO
 
-/* RoleId values are fixed: 1=Employee 2=Manager 3=HR 4=Administrator */
+/* RoleId values are fixed: 1=Employee 2=Manager 3=ReviewingOfficer 4=Administrator */
 
 
 SET NOCOUNT ON;
@@ -21,9 +21,8 @@ MERGE dbo.Roles AS t
 USING (VALUES
   (1, N'Employee',      N'Employee'),
   (2, N'Manager',       N'Manager'),
-  (3, N'HR',            N'HR'),
-  (4, N'Administrator', N'Administrator'),
-  (5, N'FinalValidator', N'Final Validator')
+  (3, N'ReviewingOfficer', N'Reviewing Officer'),
+  (4, N'Administrator', N'Administrator')
 ) AS s (RoleId, RoleCode, RoleName)
 ON t.RoleId = s.RoleId
 WHEN NOT MATCHED THEN
@@ -74,7 +73,7 @@ ELSE
 
 IF NOT EXISTS (SELECT 1 FROM dbo.Users WHERE Email = N'hr@company.local')
   INSERT INTO dbo.Users (Email, PasswordHash, FullName, RoleId, DepartmentId)
-  VALUES (N'hr@company.local', @HHr, N'HR Officer', 3, @DeptHR);
+  VALUES (N'hr@company.local', @HHr, N'Reviewing Officer', 3, @DeptHR);
 ELSE
   UPDATE dbo.Users SET PasswordHash = @HHr WHERE Email = N'hr@company.local';
 
@@ -99,7 +98,7 @@ ELSE
 
 IF NOT EXISTS (SELECT 1 FROM dbo.Users WHERE Email = N'hr')
   INSERT INTO dbo.Users (Email, PasswordHash, FullName, RoleId, DepartmentId)
-  VALUES (N'hr', @HHr, N'HR Officer', 3, @DeptHR);
+  VALUES (N'hr', @HHr, N'Reviewing Officer', 3, @DeptHR);
 ELSE
   UPDATE dbo.Users SET PasswordHash = @HHr WHERE Email = N'hr';
 

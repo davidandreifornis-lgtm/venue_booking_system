@@ -3,16 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>HR Dashboard — Venue Booking</title>
+  <title>Reviewing Officer Dashboard — Venue Booking</title>
   <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="../assets/css/tokens.css" />
   <link rel="stylesheet" href="../assets/css/shell.css" />
   <link rel="stylesheet" href="../assets/css/components.css" />
 </head>
-<body data-page-title="HR Dashboard">
+<body data-page-title="Reviewing Officer Dashboard">
   <div id="app">
     <div class="stat-grid">
-      <div class="stat-card"><p class="label">Awaiting decision</p><p class="value" id="card-awaiting">0</p><p class="hint">Ready for HR</p></div>
+      <div class="stat-card"><p class="label">Awaiting decision</p><p class="value" id="card-awaiting">0</p><p class="hint">Ready for final validation</p></div>
       <div class="stat-card"><p class="label">Expired</p><p class="value" id="card-expired">0</p><p class="hint">Past event, undecided</p></div>
       <div class="stat-card"><p class="label">Today</p><p class="value" id="card-today">0</p><p class="hint">Bookings today</p></div>
       <div class="stat-card"><p class="label">This week</p><p class="value" id="card-week">0</p><p class="hint">Confirmed</p></div>
@@ -67,7 +67,7 @@
       const expiredEl = document.getElementById('expired-list');
       try {
         const [pendingData, expiredData, approvedData] = await Promise.all([
-          getBookings({ status: 'Pending HR Decision' }),
+          getBookings({ status: 'Pending Review Decision' }),
           getBookings({ status: 'Expired' }),
           getBookings({ status: 'Approved' }),
         ]);
