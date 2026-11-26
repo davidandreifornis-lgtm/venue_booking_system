@@ -251,8 +251,21 @@ export function deactivateUser(id) {
   return request('POST', `/users/${id}/deactivate`);
 }
 
-export function deleteUser(id) {
-  return request('DELETE', `/users/${id}`);
+/**
+ * Permanently remove a user (Administrator only).
+ * Tries HTTP DELETE first; falls back to POST /users/{id}/remove when the host
+ * rejects DELETE (some IIS / reverse-proxy setups).
+ */
+export async function deleteUser(id) {
+  try {
+    return await request('DELETE', `/users/${id}`);
+  } catch (err) {
+    // 404/405 often means the verb was blocked or the route was not matched
+    if (err && (err.status === 404 || err.status === 405 || err.status === 501)) {
+      return request('POST', `/users/${id}/remove`);
+    }
+    throw err;
+  }
 }
 
 // ── Requirement options ─────────────────────────────────

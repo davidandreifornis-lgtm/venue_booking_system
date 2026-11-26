@@ -53,6 +53,8 @@ IF NOT EXISTS (SELECT 1 FROM dbo.Departments WHERE Name = N'Human Resources')
   INSERT INTO dbo.Departments (Name) VALUES (N'Human Resources');
 IF NOT EXISTS (SELECT 1 FROM dbo.Departments WHERE Name = N'Operations')
   INSERT INTO dbo.Departments (Name) VALUES (N'Operations');
+IF NOT EXISTS (SELECT 1 FROM dbo.Departments WHERE Name = N'ICT')
+  INSERT INTO dbo.Departments (Name) VALUES (N'ICT');
 GO
 
 DECLARE @DeptEng INT = (SELECT TOP 1 DepartmentId FROM dbo.Departments WHERE Name = N'Engineering');

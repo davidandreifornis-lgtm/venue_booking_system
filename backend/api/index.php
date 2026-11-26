@@ -406,7 +406,22 @@ function route(string $method, string $path, array $body): void
         $sql .= ' ORDER BY u.FullName';
         $stmt = $pdo->prepare($sql);
         $stmt->execute($bind);
-        Response::json(array_map('mapUser', $stmt->fetchAll()));
+        $rows = $stmt->fetchAll();
+        // Ensure Administrators have ICT department (legacy rows may be blank)
+        $ictId = null;
+        foreach ($rows as &$row) {
+            if (($row['Role'] ?? '') === 'Administrator' && empty($row['DepartmentId'])) {
+                if ($ictId === null) {
+                    $ictId = ensureIctDepartment($pdo);
+                }
+                $pdo->prepare('UPDATE dbo.Users SET DepartmentId = ?, UpdatedAt = SYSUTCDATETIME() WHERE UserId = ?')
+                    ->execute([$ictId, $row['UserId']]);
+                $row['DepartmentId'] = $ictId;
+                $row['DepartmentName'] = 'ICT';
+            }
+        }
+        unset($row);
+        Response::json(array_map('mapUser', $rows));
     }
     if ($path === '/users' && $method === 'POST') {
         $user = Auth::requireUser();
@@ -430,12 +445,15 @@ function route(string $method, string $path, array $body): void
         $roleAliases = ['FinalValidator' => 'ReviewingOfficer', 'HR' => 'ReviewingOfficer', 'Admin' => 'Administrator'];
         $roleNorm = $roleAliases[$role] ?? $role;
         $deptIdCreate = null;
-        if (in_array($roleNorm, ['Employee', 'Manager'], true)) {
+        $pdo = Database::pdo();
+        if ($roleNorm === 'Administrator') {
+            $deptIdCreate = ensureIctDepartment($pdo);
+        } elseif (in_array($roleNorm, ['Employee', 'Manager', 'ReviewingOfficer'], true)) {
             $deptIdCreate = isset($body['departmentId']) && $body['departmentId'] !== '' && $body['departmentId'] !== null
                 ? (int)$body['departmentId']
                 : null;
             if (!$deptIdCreate) {
-                Response::error('Department is required for employees and managers.', 422);
+                Response::error('Department is required for employees, managers, and reviewing officers.', 422);
             }
         }
 
@@ -512,20 +530,26 @@ function route(string $method, string $path, array $body): void
             $pdo->prepare('UPDATE dbo.Users SET IsActive = ? WHERE UserId = ?')->execute([$body['isActive'] ? 1 : 0, $id]);
         }
 
-        // Department: keep for Employee and Manager; clear for Admin / Reviewing Officer.
-        // Use array_key_exists so explicit null clears the column (COALESCE would keep old value).
+        // Department rules:
+        // - Administrator → always ICT (auto)
+        // - ReviewingOfficer / Manager / Employee → their chosen (or existing) department
         $deptId = null;
         $setDept = false;
         $effectiveRole = $newRoleCode ?? $target['role'];
         if (array_key_exists('departmentId', $body) || $newRoleCode !== null) {
             $setDept = true;
-            if (in_array($effectiveRole, ['Employee', 'Manager'], true)) {
+            if ($effectiveRole === 'Administrator') {
+                $deptId = ensureIctDepartment($pdo);
+            } elseif (in_array($effectiveRole, ['Employee', 'Manager', 'ReviewingOfficer'], true)) {
                 $deptId = isset($body['departmentId']) && $body['departmentId'] !== '' && $body['departmentId'] !== null
                     ? (int)$body['departmentId']
                     : null;
-                // Require department when creating/switching to Employee or Manager
+                // Keep existing department if switching to ReviewingOfficer without an explicit new one
+                if ($deptId === null && $target['departmentId']) {
+                    $deptId = (int)$target['departmentId'];
+                }
                 if ($deptId === null && ($newRoleCode !== null || array_key_exists('departmentId', $body))) {
-                    Response::error('Department is required for employees and managers.', 422);
+                    Response::error('Department is required for employees, managers, and reviewing officers.', 422);
                 }
             } else {
                 $deptId = null;
@@ -598,8 +622,12 @@ function route(string $method, string $path, array $body): void
         Response::json($out);
     }
 
-    // Permanently remove a user (admin only). Cleans optional FKs; blocks if user is requester of bookings.
-    if (preg_match('#^/users/(\d+)$#', $path, $m) && $method === 'DELETE') {
+    // Permanently remove a user (admin only).
+    // Reassigns requester bookings to the acting admin, nulls optional FKs, then deletes.
+    // Also accepts POST /users/{id}/remove for hosts that block HTTP DELETE.
+    $isUserDelete = (preg_match('#^/users/(\d+)$#', $path, $m) && $method === 'DELETE')
+        || (preg_match('#^/users/(\d+)/remove$#', $path, $m) && $method === 'POST');
+    if ($isUserDelete) {
         $user = Auth::requireUser();
         Permissions::require($user, 'user.manage');
         $id = (int)$m[1];
@@ -620,50 +648,108 @@ function route(string $method, string $path, array $body): void
                 Response::error('Cannot delete the last active Administrator.', 409);
             }
         }
-        // Block if this user owns any bookings (RequesterUserId is NOT NULL)
+        // Count bookings owned by this user (RequesterUserId is NOT NULL — must reassign, not block)
         $stmtBc = $pdo->prepare('SELECT COUNT(*) FROM dbo.Bookings WHERE RequesterUserId = ?');
         $stmtBc->execute([$id]);
         $bookingCount = (int)$stmtBc->fetchColumn();
-        if ($bookingCount > 0) {
-            Response::error(
-                "Cannot delete this user: they are the requester on {$bookingCount} booking(s). Deactivate them instead, or reassign those bookings first.",
-                409
-            );
-        }
+        $fallbackRequesterId = (int)$user['id']; // admin performing the delete
+        $reassign = ['reassigned' => 0];
+
+        // Helper: run a statement only if the table (and optional column) exists
+        $safeExec = static function (PDO $pdo, string $sql, array $params, ?string $table = null, ?string $column = null): void {
+            if ($table !== null) {
+                $exists = $pdo->query("SELECT OBJECT_ID(N'dbo.{$table}', N'U')")->fetchColumn();
+                if (!$exists) {
+                    return;
+                }
+            }
+            if ($column !== null && $table !== null) {
+                $col = $pdo->query("SELECT COL_LENGTH('dbo.{$table}', '{$column}')")->fetchColumn();
+                if ($col === null || $col === false) {
+                    return;
+                }
+            }
+            $pdo->prepare($sql)->execute($params);
+        };
 
         $pdo->beginTransaction();
         try {
-            // Escalade pending approvals assigned to this user
+            // Escalate pending approvals assigned to this user (same connection / transaction)
             $reassign = BookingService::onApproverDeactivated($id);
 
-            // Null optional booking references
-            $pdo->prepare('UPDATE dbo.Bookings SET DepartmentManagerId = NULL WHERE DepartmentManagerId = ?')->execute([$id]);
-            $pdo->prepare('UPDATE dbo.Bookings SET ValidatedByUserId = NULL WHERE ValidatedByUserId = ?')->execute([$id]);
-            $pdo->prepare('UPDATE dbo.Bookings SET DecidedByUserId = NULL WHERE DecidedByUserId = ?')->execute([$id]);
-            $pdo->prepare('UPDATE dbo.Bookings SET CancelledByUserId = NULL WHERE CancelledByUserId = ?')->execute([$id]);
-
-            // History / activity / notifications / sessions
-            $pdo->prepare('UPDATE dbo.BookingHistory SET ChangedByUserId = NULL WHERE ChangedByUserId = ?')->execute([$id]);
-            $pdo->prepare('UPDATE dbo.ActivityLogs SET ActorUserId = NULL WHERE ActorUserId = ?')->execute([$id]);
-            $pdo->prepare('DELETE FROM dbo.Notifications WHERE UserId = ?')->execute([$id]);
-            if ($pdo->query("SELECT OBJECT_ID(N'dbo.UserSessions', N'U')")->fetchColumn()) {
-                $pdo->prepare('DELETE FROM dbo.UserSessions WHERE UserId = ?')->execute([$id]);
+            // Reassign bookings where this user is the requester (FK is NOT NULL)
+            if ($bookingCount > 0) {
+                $pdo->prepare(
+                    'UPDATE dbo.Bookings SET RequesterUserId = ?, UpdatedAt = SYSUTCDATETIME() WHERE RequesterUserId = ?'
+                )->execute([$fallbackRequesterId, $id]);
             }
-            $pdo->prepare('UPDATE dbo.Departments SET ManagerUserId = NULL WHERE ManagerUserId = ?')->execute([$id]);
+
+            // Null optional booking references (columns may exist without FK constraints)
+            $safeExec($pdo, 'UPDATE dbo.Bookings SET DepartmentManagerId = NULL WHERE DepartmentManagerId = ?', [$id], 'Bookings', 'DepartmentManagerId');
+            $safeExec($pdo, 'UPDATE dbo.Bookings SET ValidatedByUserId = NULL WHERE ValidatedByUserId = ?', [$id], 'Bookings', 'ValidatedByUserId');
+            $safeExec($pdo, 'UPDATE dbo.Bookings SET DecidedByUserId = NULL WHERE DecidedByUserId = ?', [$id], 'Bookings', 'DecidedByUserId');
+            $safeExec($pdo, 'UPDATE dbo.Bookings SET CancelledByUserId = NULL WHERE CancelledByUserId = ?', [$id], 'Bookings', 'CancelledByUserId');
+
+            // History / activity
+            $safeExec($pdo, 'UPDATE dbo.BookingHistory SET ChangedByUserId = NULL WHERE ChangedByUserId = ?', [$id], 'BookingHistory', 'ChangedByUserId');
+            $safeExec($pdo, 'UPDATE dbo.ActivityLogs SET ActorUserId = NULL WHERE ActorUserId = ?', [$id], 'ActivityLogs', 'ActorUserId');
+
+            // Notifications + sessions belonging to the removed user
+            $safeExec($pdo, 'DELETE FROM dbo.Notifications WHERE UserId = ?', [$id], 'Notifications');
+            $safeExec($pdo, 'DELETE FROM dbo.UserSessions WHERE UserId = ?', [$id], 'UserSessions');
+
+            // Department manager link
+            $safeExec($pdo, 'UPDATE dbo.Departments SET ManagerUserId = NULL WHERE ManagerUserId = ?', [$id], 'Departments', 'ManagerUserId');
+
+            // Venue blackouts created by this user (FK_VenueBlackouts_User) — was a common delete failure
+            $safeExec($pdo, 'UPDATE dbo.VenueBlackouts SET CreatedByUserId = NULL WHERE CreatedByUserId = ?', [$id], 'VenueBlackouts', 'CreatedByUserId');
 
             $pdo->prepare('DELETE FROM dbo.Users WHERE UserId = ?')->execute([$id]);
             $pdo->commit();
         } catch (Throwable $e) {
-            $pdo->rollBack();
-            Response::error('Unable to delete user due to related records. Deactivate them instead.', 409);
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            Response::error('Unable to delete user due to related records: ' . $e->getMessage(), 409);
+        }
+
+        // Strip deleted user from final-validator settings if present (non-fatal)
+        try {
+            foreach (['final_validator_user_ids', 'final_validator_user_id'] as $key) {
+                $raw = (string)Settings::get($key, '');
+                if ($raw === '') {
+                    continue;
+                }
+                if ($key === 'final_validator_user_id') {
+                    if ((int)$raw === $id) {
+                        Settings::set($key, '');
+                    }
+                    continue;
+                }
+                $ids = array_filter(array_map('intval', preg_split('/[,\s;]+/', $raw)), static fn($v) => $v > 0 && $v !== $id);
+                $new = implode(',', $ids);
+                if ($new !== $raw) {
+                    Settings::set($key, $new);
+                }
+            }
+        } catch (Throwable $e) {
+            // non-fatal
         }
 
         ActivityLog::write($user['id'], $user['email'], 'user.delete', 'user', (string)$id, [
             'email' => $target['email'],
             'role' => $target['role'],
             'reassignedBookings' => $reassign['reassigned'] ?? 0,
+            'requesterBookingsMoved' => $bookingCount,
+            'movedToUserId' => $fallbackRequesterId,
         ]);
-        Response::json(['ok' => true, 'id' => $id, 'reassignedBookings' => $reassign['reassigned'] ?? 0]);
+        Response::json([
+            'ok' => true,
+            'id' => $id,
+            'reassignedBookings' => $reassign['reassigned'] ?? 0,
+            'requesterBookingsMoved' => $bookingCount,
+            'movedToUserId' => $fallbackRequesterId,
+        ]);
     }
 
     // Departments
@@ -1148,6 +1234,26 @@ function getUser(int $id): ?array
     $stmt->execute([$id]);
     $r = $stmt->fetch();
     return $r ? mapUser($r) : null;
+}
+
+function ensureIctDepartment(\PDO $pdo): int
+{
+    $stmt = $pdo->prepare("SELECT TOP 1 DepartmentId FROM dbo.Departments WHERE Name = N'ICT' AND IsActive = 1");
+    $stmt->execute();
+    $id = $stmt->fetchColumn();
+    if ($id !== false) {
+        return (int)$id;
+    }
+    // Case-insensitive fallback
+    $stmt = $pdo->query("SELECT TOP 1 DepartmentId FROM dbo.Departments WHERE LOWER(Name) = N'ict' AND IsActive = 1");
+    $id = $stmt->fetchColumn();
+    if ($id !== false) {
+        return (int)$id;
+    }
+    // Create ICT if missing
+    $ins = $pdo->prepare("INSERT INTO dbo.Departments (Name, IsActive) OUTPUT INSERTED.DepartmentId VALUES (N'ICT', 1)");
+    $ins->execute();
+    return (int)$ins->fetchColumn();
 }
 
 function roleId(string $code): ?int
