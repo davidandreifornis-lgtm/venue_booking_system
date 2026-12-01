@@ -50,11 +50,11 @@
       });
       const el = document.getElementById('pending-table');
       const r = role();
-      const status = r === 'Manager' ? 'Pending Manager Validation' : (r === 'ReviewingOfficer' || r === 'ReviewingOfficer' || r === 'ReviewingOfficer' || r === 'FinalValidator' || r === 'Administrator') ? 'Pending Review Decision' : undefined;
       try {
-        const data = await getBookings(status ? { status } : {});
+        // The server returns only requests awaiting THIS user's action (never their own bookings).
+        const data = await getBookings({ scope: 'awaiting' });
         const list = Array.isArray(data) ? data : data?.items || [];
-        const isHr = r === 'ReviewingOfficer' || r === 'ReviewingOfficer' || r === 'ReviewingOfficer' || r === 'FinalValidator' || r === 'Administrator';
+        const isHr = ['ReviewingOfficer', 'Administrator'].includes(r);
         // Reviewing Officer queue: the request that reached final review first (manager validation time) comes first.
         if (isHr) {
           list.sort((a, b) => (a.hrQueuedAt || '9999').localeCompare(b.hrQueuedAt || '9999') || a.id - b.id);

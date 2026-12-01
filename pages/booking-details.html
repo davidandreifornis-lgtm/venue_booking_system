@@ -63,7 +63,7 @@
   <script type="module">
     import '../js/app.js';
     import { getBooking, getVenues, validateBooking, approveBooking, declineBooking, rescheduleBooking, requestRevision, respondReschedule, resubmitBooking, emergencyOverride, getCompeting, getBookingQueue, expandRecurrence } from '../js/api.js';
-    import { role, session } from '../js/auth.js';
+    import { session } from '../js/auth.js';
     import { parseQuery, formatDate, formatTime, formatDateTime, formatSchedule, formatDuration, escapeHtml } from '../js/utils.js';
     import { statusBadge } from '../components/status-badge.js';
     import { timeline } from '../components/timeline.js';
@@ -76,56 +76,63 @@
       const root = document.getElementById('detail-root');
 
       if (!id) {
-        root.innerHTML = emptyState({ title: 'No booking requests found.', hint: 'Missing request id.' });
+        root.innerHTML = emptyState({ title: 'No booking requests found.', hint: 'Missing request id in the URL.' });
         return;
       }
 
       let booking;
       try {
         booking = await getBooking(id);
-      } catch {
+        if (!booking || typeof booking !== 'object') {
+          throw new Error('Booking data was not returned by the server.');
+        }
+      } catch (err) {
+        console.error('[booking-details] getBooking failed', err);
+        const status = err?.status;
+        let hint = err?.message || 'Unable to load this request.';
+        if (status === 403) hint = 'You do not have permission to view this booking.';
+        else if (status === 404) hint = 'This booking was not found.';
+        else if (status === 0) hint = 'Cannot reach the server. Check the API URL and that the backend is running.';
+        else if (status >= 500) hint = 'Server error while loading the booking. Check PHP / SQL Server logs.';
         root.innerHTML = emptyState({
-          title: 'No booking requests found.',
-          hint: 'Unable to load this request. Backend not connected yet.',
+          title: 'Unable to load booking',
+          hint,
         });
-        toast('Unable to load booking. Backend not connected yet.', 'error');
+        toast(hint, 'error');
         return;
       }
 
-      const r = role();
+      // Everything below is also protected so a render bug cannot leave "Loading…" forever.
+      try {
+
       const sess = session();
-      // Reviewing Officer is configured in admin settings (user id). When set, that user (and Administrators) decide;
-      // otherwise HR and Administrators keep the existing behaviour.
-      const finalValidatorIds = Array.isArray(sess?.finalValidatorUserIds)
-        ? sess.finalValidatorUserIds.map(Number)
-        : [];
-      const isReviewingOfficer = sess?.isReviewingOfficer
-        || r === 'Administrator'
-        || (finalValidatorIds.length
-          ? finalValidatorIds.includes(Number(sess?.id))
-          : r === 'ReviewingOfficer' || r === 'ReviewingOfficer');
-      const canManagerAct = r === 'Manager' && booking.status === 'Pending Manager Validation';
-      const isOwner = sess?.id === booking.requesterId;
-      const canHrAct = isReviewingOfficer && ['Pending Review Decision', 'Manager Validated'].includes(booking.status);
-      // The requester answers a reschedule proposal / edits a returned request from this same Actions panel.
-      const ownerCanAct = isOwner && ['Reschedule Proposed', 'Revision Requested'].includes(booking.status);
-      // Reviewing Officer / Admin can pull an already-confirmed booking in an emergency (never their own).
-      const canOverride = isReviewingOfficer && !isOwner
-        && ['Approved', 'Rescheduled', 'Reschedule Proposed'].includes(booking.status) && booking.phase !== 'done';
+      // The backend decides what this user may do with this booking (independent final review, own-booking
+      // rules, department scope). The page only renders what it is told, so the two can never disagree.
+      const a = booking.actions || {};
+      const isOwner = a.isOwner ?? (Number(sess?.id) === Number(booking.requesterId));
+      const canManagerAct = !!a.canValidate;
+      const canHrAct = !!a.canDecide;
+      const ownerCanAct = !!(a.canRespondReschedule || a.canRevise);
+      const canOverride = !!a.canOverride && booking.phase !== 'done';
       const showActions = canHrAct || canManagerAct || ownerCanAct || canOverride;
       let queueHtml = '';
-      if (['Pending Review Decision', 'Manager Validated', 'Pending Manager Validation'].includes(booking.status)) {
+      if (a.noIndependentReviewer) {
+        queueHtml += `<div class="mb-4 rounded-sm border border-clay/40 bg-clay/5 px-3 py-2 text-sm text-clay">No independent Reviewing Officer is currently available to decide this request${isOwner ? ' (you cannot decide your own booking)' : ''}. An Administrator needs to activate another Reviewing Officer.</div>`;
+      } else if (isOwner && ['Pending HR Decision', 'Manager Validated'].includes(booking.status)) {
+        queueHtml += `<div class="mb-4 rounded-sm border border-rule bg-accent-soft/30 px-3 py-2 text-sm">This request is waiting for an independent Reviewing Officer's decision. You cannot approve or decline your own booking.</div>`;
+      }
+      if (['Pending HR Decision', 'Manager Validated', 'Pending Manager Validation'].includes(booking.status)) {
         try {
           const q = await getBookingQueue(id);
           if (q && (q.position != null || q.ahead != null)) {
             const pos = q.position ?? q.ahead ?? '—';
             const total = q.total ?? q.waiting ?? null;
-            queueHtml = `<div class="mb-4 rounded-sm border border-rule bg-accent-soft/30 px-3 py-2 text-sm">Queue position for this slot/stage: <strong>${escapeHtml(String(pos))}</strong>${total != null ? ' of ' + escapeHtml(String(total)) : ''}.</div>`;
+            queueHtml += `<div class="mb-4 rounded-sm border border-rule bg-accent-soft/30 px-3 py-2 text-sm">Queue position for this slot/stage: <strong>${escapeHtml(String(pos))}</strong>${total != null ? ' of ' + escapeHtml(String(total)) : ''}.</div>`;
           }
         } catch (_) { /* optional */ }
       }
 
-      const finalLabel = finalValidatorIds.length ? 'Reviewing Officer' : 'ReviewingOfficer';
+      const finalLabel = 'Reviewing Officer';
 
       const dl = (label, value) => `
         <div class="py-3 border-b border-rule">
@@ -155,7 +162,7 @@
               ${dl('Venue', escapeHtml(booking.venueName || booking.venue))}
               ${dl('Event Type', escapeHtml(booking.eventType))}
               ${dl('Attendees', escapeHtml(String(booking.attendees ?? '—')))}
-              ${dl('Requirements', (booking.requirements || []).map((r) => escapeHtml(r.name) + (r.quantity > 1 ? ' ×' + r.quantity : '')).join(', ') || '—')}
+              ${dl('Requirements', (Array.isArray(booking.requirements) ? booking.requirements : []).map((r) => escapeHtml(r?.name || 'Item') + (Number(r?.quantity) > 1 ? ' ×' + r.quantity : '')).join(', ') || '—')}
               ${dl('Other Notes', escapeHtml(booking.additionalRequirements || '—'))}
               ${dl('Manager Notes', escapeHtml(booking.managerNotes || '—'))}
               ${dl(finalLabel + ' Notes', escapeHtml(booking.hrNotes || '—'))}
@@ -187,9 +194,9 @@
           <button type="button" id="act-reject" class="px-4 py-2 text-sm border border-clay text-clay rounded-sm hover:bg-clay/5">Reject</button>
         `;
         document.getElementById('act-validate')?.addEventListener('click', async () => {
-          const ok = await confirm({ title: 'Validate request', message: 'Confirm this request is valid and ready for HR review?', confirmLabel: 'Validate' });
+          const ok = await confirm({ title: 'Validate request', message: 'Confirm this request is valid and ready for Reviewing Officer review?', confirmLabel: 'Validate' });
           if (!ok) return;
-          run(() => validateBooking(id, { notes: '' }), `Request ${booking.ref} validated and sent to HR for the final decision.`);
+          run(() => validateBooking(id, { notes: '' }), `Request ${booking.ref} validated and sent to the Reviewing Officer for the final decision.`);
         });
         document.getElementById('act-reject')?.addEventListener('click', async () => {
           openModal({
@@ -245,10 +252,12 @@
         actionBar.innerHTML = `
           <p class="w-full text-sm mb-2">Reviewing Officer proposed: <strong>${formatDate(booking.proposedDate)}</strong>, ${formatTime(booking.proposedStartTime)} – ${formatTime(booking.proposedEndTime)}${booking.proposalNotes ? ' — ' + escapeHtml(booking.proposalNotes) : ''}</p>
           <button type="button" id="act-accept" class="px-4 py-2 text-sm bg-accent text-paper rounded-sm">Accept new schedule</button>
-          <button type="button" id="act-refuse" class="px-4 py-2 text-sm border border-clay text-clay rounded-sm">Reject (booking will be declined)</button>`;
-        document.getElementById('act-accept').addEventListener('click', () => run(() => respondReschedule(id, { accept: true }), `You accepted the new schedule for ${booking.ref}.`));
+          <button type="button" id="act-refuse" class="px-4 py-2 text-sm border border-clay text-clay rounded-sm">Decline proposal (keep my original schedule)</button>`;
+        document.getElementById('act-accept').addEventListener('click', () => run(() => respondReschedule(id, { accept: true }), `You accepted the new schedule. ${booking.ref} is now Rescheduled.`));
         document.getElementById('act-refuse').addEventListener('click', async () => {
-          if (await confirm({ title: 'Reject proposal?', message: 'Rejecting will decline this booking request.' })) run(() => respondReschedule(id, { accept: false }), `You rejected the proposal, so ${booking.ref} was declined.`);
+          if (await confirm({ title: 'Decline the proposed schedule?', message: 'Your booking keeps its original date, time and venue and returns to its previous status.', confirmLabel: 'Decline proposal' })) {
+            run(() => respondReschedule(id, { accept: false, rejectAction: 'keep' }), `You declined the new schedule. ${booking.ref} keeps its original schedule.`);
+          }
         });
       }
 
@@ -604,6 +613,16 @@
         });
       }
 
+      } catch (renderErr) {
+        console.error('[booking-details] render failed', renderErr);
+        root.innerHTML = emptyState({
+          title: 'Unable to display booking',
+          hint: (renderErr && renderErr.message) ? renderErr.message : 'A display error occurred while building this page.',
+        });
+        toast('Unable to display booking details.', 'error');
+      }
 
     };
-  
+  </script>
+</body>
+</html>

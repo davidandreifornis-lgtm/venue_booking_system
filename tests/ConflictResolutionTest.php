@@ -39,7 +39,7 @@ final class ConflictResolutionTest extends VbsTestCase
         $d = $this->mkDept('CR Dept 1');
         $ana = $this->mkUser('Employee', 'cr1.ana', $d);
         $ben = $this->mkUser('Employee', 'cr1.ben', $d);
-        $hr = $this->mkUser('HR', 'cr1.hr');
+        $hr = $this->mkUser('ReviewingOfficer', 'cr1.hr');
         $v = $this->mkVenue('CR Hall 1');
         $date = $this->date();
 
@@ -61,7 +61,7 @@ final class ConflictResolutionTest extends VbsTestCase
 
         // The requester accepts -> the booking is confirmed at the new time, and the original slot still has one holder.
         BookingService::respondReschedule($ben, $b, ['accept' => true]);
-        $this->assertSame('Approved', $this->statusOf($b));
+        $this->assertSame('Rescheduled', $this->statusOf($b));
         $this->assertSame(1, $this->countApprovedOverlap($v, $date, '10:00', '11:00'));
     }
 
@@ -71,7 +71,7 @@ final class ConflictResolutionTest extends VbsTestCase
         $d = $this->mkDept('CR Dept 2');
         $ana = $this->mkUser('Employee', 'cr2.ana', $d);
         $ben = $this->mkUser('Employee', 'cr2.ben', $d);
-        $hr = $this->mkUser('HR', 'cr2.hr');
+        $hr = $this->mkUser('ReviewingOfficer', 'cr2.hr');
         $v = $this->mkVenue('CR Hall 2');
         $date = $this->date();
 
@@ -91,7 +91,7 @@ final class ConflictResolutionTest extends VbsTestCase
         $ana = $this->mkUser('Employee', 'cr3.ana', $d);
         $ben = $this->mkUser('Employee', 'cr3.ben', $d);
         $other = $this->mkUser('Employee', 'cr3.other', $d);
-        $hr = $this->mkUser('HR', 'cr3.hr');
+        $hr = $this->mkUser('ReviewingOfficer', 'cr3.hr');
         $v = $this->mkVenue('CR Hall 3');
 
         // Winner takes the whole day; the following days are full as well.
@@ -114,7 +114,7 @@ final class ConflictResolutionTest extends VbsTestCase
         $u1 = $this->mkUser('Employee', 'cr4.u1', $d);
         $u2 = $this->mkUser('Employee', 'cr4.u2', $d);
         $u3 = $this->mkUser('Employee', 'cr4.u3', $d);
-        $hr = $this->mkUser('HR', 'cr4.hr');
+        $hr = $this->mkUser('ReviewingOfficer', 'cr4.hr');
         $v = $this->mkVenue('CR Hall 4');
         $date = $this->date();
 
@@ -157,7 +157,7 @@ final class ConflictResolutionTest extends VbsTestCase
         $d = $this->mkDept('CR Dept 6');
         $ana = $this->mkUser('Employee', 'cr6.ana', $d);
         $ben = $this->mkUser('Employee', 'cr6.ben', $d);
-        $hr = $this->mkUser('HR', 'cr6.hr');
+        $hr = $this->mkUser('ReviewingOfficer', 'cr6.hr');
         $v = $this->mkVenue('CR Hall 6');
         $date = $this->date();
 
@@ -183,7 +183,7 @@ final class ConflictResolutionTest extends VbsTestCase
     {
         $d = $this->mkDept('CR Dept 7');
         $ana = $this->mkUser('Employee', 'cr7.ana', $d);
-        $hr = $this->mkUser('HR', 'cr7.hr');
+        $hr = $this->mkUser('ReviewingOfficer', 'cr7.hr');
         $v = $this->mkVenue('CR Hall 7');
         $date = $this->date();
         $a = $this->insertBooking($v, $ana['id'], $date, '10:00', '11:00', 'Approved', $d);
@@ -210,7 +210,7 @@ final class ConflictResolutionTest extends VbsTestCase
     {
         $d = $this->mkDept('CR Dept 8');
         $ana = $this->mkUser('Employee', 'cr8.ana', $d);
-        $hr = $this->mkUser('HR', 'cr8.hr');
+        $hr = $this->mkUser('ReviewingOfficer', 'cr8.hr');
         $v = $this->mkVenue('CR Hall 8');
         $date = $this->date();
         $a = $this->insertBooking($v, $ana['id'], $date, '10:00', '11:00', 'Approved', $d);
@@ -229,7 +229,7 @@ final class ConflictResolutionTest extends VbsTestCase
     {
         $d = $this->mkDept('CR Dept 9');
         $ana = $this->mkUser('Employee', 'cr9.ana', $d);
-        $hr = $this->mkUser('HR', 'cr9.hr');
+        $hr = $this->mkUser('ReviewingOfficer', 'cr9.hr');
         $v = $this->mkVenue('CR Hall 9');
         $date = $this->date();
         $a = $this->insertBooking($v, $ana['id'], $date, '10:00', '11:00', 'Approved', $d);
@@ -248,7 +248,7 @@ final class ConflictResolutionTest extends VbsTestCase
     {
         $d = $this->mkDept('CR Dept 10');
         $ana = $this->mkUser('Employee', 'cr10.ana', $d);
-        $hr = $this->mkUser('HR', 'cr10.hr');
+        $hr = $this->mkUser('ReviewingOfficer', 'cr10.hr');
         $v = $this->mkVenue('CR Hall 10');
         $date = $this->date();
         $approved = $this->insertBooking($v, $ana['id'], $date, '10:00', '11:00', 'Approved', $d);
@@ -267,36 +267,41 @@ final class ConflictResolutionTest extends VbsTestCase
 
     // ------------------------------------------------------------------ HR / Admin bookings need no approver
 
-    public function test_hr_booking_is_confirmed_at_once_and_handles_pending_requests_for_the_same_time(): void
+    public function test_reviewing_officer_booking_waits_for_an_independent_decision(): void
     {
         $d = $this->mkDept('CR Dept 12');
         $ana = $this->mkUser('Employee', 'cr12.ana', $d);
-        $hr = $this->mkUser('HR', 'cr12.hr');
+        $ro = $this->mkUser('ReviewingOfficer', 'cr12.ro');
+        $other = $this->mkUser('ReviewingOfficer', 'cr12.ro2');
         $v = $this->mkVenue('CR Hall 12');
         $date = $this->date();
 
         $pending = $this->pendingHr($v, $ana['id'], $date, '10:00', '11:00', '2030-01-01 08:00:00', $d);
+        $mine = BookingService::create($ro, $this->payload($v, $date, '10:00', '11:00'));
 
-        $mine = BookingService::create($hr, $this->payload($v, $date, '10:00', '11:00'));
+        // Not auto-confirmed, and it does not disturb the other request until someone independent approves it.
+        $this->assertSame('Pending HR Decision', $mine['status']);
+        $this->assertSame('Pending HR Decision', $this->statusOf($pending));
+        $this->assertRejected(fn() => BookingService::approve($ro, $mine['id'], []), [403]);
 
-        $this->assertSame('Approved', $mine['status'], 'HR bookings need no approver.');
-        $this->assertNotSame('Pending HR Decision', $this->statusOf($pending), 'The overlapping request must not be left waiting.');
+        BookingService::approve($other, $mine['id'], []);
+        $this->assertSame('Approved', $this->statusOf($mine['id']));
         $this->assertContains($this->statusOf($pending), ['Reschedule Proposed', 'Declined']);
     }
 
-    public function test_admin_booking_is_confirmed_at_once(): void
+    public function test_admin_booking_is_not_confirmed_at_once(): void
     {
         $admin = $this->mkUser('Administrator', 'cr13.admin');
         $v = $this->mkVenue('CR Hall 13');
         $b = BookingService::create($admin, $this->payload($v, $this->date(), '09:00', '10:00'));
-        $this->assertSame('Approved', $b['status']);
+        $this->assertSame('Pending HR Decision', $b['status']);
     }
 
     public function test_hr_cannot_book_over_a_confirmed_booking_without_an_override(): void
     {
         $d = $this->mkDept('CR Dept 14');
         $ana = $this->mkUser('Employee', 'cr14.ana', $d);
-        $hr = $this->mkUser('HR', 'cr14.hr');
+        $hr = $this->mkUser('ReviewingOfficer', 'cr14.hr');
         $v = $this->mkVenue('CR Hall 14');
         $date = $this->date();
         $a = $this->insertBooking($v, $ana['id'], $date, '10:00', '11:00', 'Approved', $d);
@@ -306,14 +311,14 @@ final class ConflictResolutionTest extends VbsTestCase
         // After an emergency override (without take-over) HR can book the freed time normally.
         BookingService::emergencyOverride($hr, $a, ['mode' => 'cancel', 'reason' => 'Urgent use']);
         $new = BookingService::create($hr, $this->payload($v, $date, '10:00', '11:00'));
-        $this->assertSame('Approved', $new['status']);
+        $this->assertSame('Pending HR Decision', $new['status'], 'Reviewing Officer bookings still need an independent decision.');
     }
 
     public function test_decision_by_two_people_cannot_both_apply(): void
     {
         $d = $this->mkDept('CR Dept 11');
         $ana = $this->mkUser('Employee', 'cr11.ana', $d);
-        $hr = $this->mkUser('HR', 'cr11.hr');
+        $hr = $this->mkUser('ReviewingOfficer', 'cr11.hr');
         $v = $this->mkVenue('CR Hall 11');
         $a = $this->pendingHr($v, $ana['id'], $this->date(), '10:00', '11:00', '2030-01-01 08:00:00', $d);
 

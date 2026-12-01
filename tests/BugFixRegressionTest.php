@@ -23,7 +23,7 @@ final class BugFixRegressionTest extends VbsTestCase
     {
         $d = $this->mkDept('BF Dept 1');
         $emp = $this->mkUser('Employee', 'bf1.emp', $d);
-        $hr = $this->mkUser('HR', 'bf1.hr');
+        $hr = $this->mkUser('ReviewingOfficer', 'bf1.hr');
         $v = $this->mkVenue('BF Hall 1');
         $a = $this->insertBooking($v, $emp['id'], $this->date(), '10:00', '11:00', 'Approved', $d);
 
@@ -36,7 +36,7 @@ final class BugFixRegressionTest extends VbsTestCase
         $d = $this->mkDept('BF Dept 2');
         $ana = $this->mkUser('Employee', 'bf2.ana', $d);
         $ben = $this->mkUser('Employee', 'bf2.ben', $d);
-        $hr = $this->mkUser('HR', 'bf2.hr');
+        $hr = $this->mkUser('ReviewingOfficer', 'bf2.hr');
         $v = $this->mkVenue('BF Hall 2');
         $date = $this->date();
         $a = $this->pendingHr($v, $ana['id'], $date, '10:00', '11:00', '2030-01-01 08:00:00', $d);
@@ -55,7 +55,7 @@ final class BugFixRegressionTest extends VbsTestCase
         $ana = $this->mkUser('Employee', 'bf3.ana', $d);
         $ben = $this->mkUser('Employee', 'bf3.ben', $d);
         $eve = $this->mkUser('Employee', 'bf3.eve', $d);
-        $hr = $this->mkUser('HR', 'bf3.hr');
+        $hr = $this->mkUser('ReviewingOfficer', 'bf3.hr');
         $v = $this->mkVenue('BF Hall 3');
         $date = $this->date();
         $a = $this->pendingHr($v, $ana['id'], $date, '10:00', '11:00', '2030-01-01 08:00:00', $d);
@@ -116,7 +116,7 @@ final class BugFixRegressionTest extends VbsTestCase
     public function test_hr_and_admin_may_use_the_queue_and_ical_permissions_check(): void
     {
         // These routes used to demand booking.view_own, which HR and Administrator do not have.
-        $hr = $this->mkUser('HR', 'bf7.hr');
+        $hr = $this->mkUser('ReviewingOfficer', 'bf7.hr');
         $admin = $this->mkUser('Administrator', 'bf7.admin');
         foreach ([$hr, $admin] as $u) {
             $this->assertTrue(Permissions::can($u, 'booking.view_all'));

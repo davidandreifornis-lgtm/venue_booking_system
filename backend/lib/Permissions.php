@@ -27,7 +27,7 @@ class Permissions
         ],
         // FinalValidator consolidated into ReviewingOfficer
         'Administrator' => [
-            'booking.create', 'booking.view_all', 'booking.decide', 'booking.validate', 'booking.cancel_any',
+            'booking.create', 'booking.view_all', 'booking.decide', 'booking.cancel_any',
             'booking.override',
             'venue.list', 'venue.view', 'venue.manage',
             'user.manage', 'department.manage',

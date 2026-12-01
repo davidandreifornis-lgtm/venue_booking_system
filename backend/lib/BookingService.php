@@ -7,6 +7,7 @@ require_once __DIR__ . '/NotificationService.php';
 require_once __DIR__ . '/RequirementOptions.php';
 require_once __DIR__ . '/VenueScheduleService.php';
 require_once __DIR__ . '/BookingWorkflow.php';
+require_once __DIR__ . '/Permissions.php';
 
 class BookingService
 {
@@ -38,6 +39,44 @@ class BookingService
         }
         return $s;
     }
+
+
+    /**
+     * Can this Manager act on the given booking's department?
+     * True when:
+     *  - the booking is assigned to them as DepartmentManagerId, or
+     *  - the booking's department is one they manage, or
+     *  - the booking's department matches their primary departmentId.
+     */
+    public static function managerCanAccessBooking(array $user, array $booking): bool
+    {
+        if (($user['role'] ?? '') !== 'Manager') {
+            return false;
+        }
+        $uid = (int)($user['id'] ?? 0);
+        $bDept = isset($booking['departmentId']) ? (int)$booking['departmentId'] : 0;
+        $bMgr  = isset($booking['departmentManagerId']) ? (int)$booking['departmentManagerId'] : 0;
+
+        // Explicitly assigned as the booking's department manager
+        if ($bMgr > 0 && $bMgr === $uid) {
+            return true;
+        }
+
+        // Manages this department (from Auth::enrichUser)
+        $managed = $user['managedDepartmentIds'] ?? [];
+        if ($bDept > 0 && in_array($bDept, array_map('intval', $managed), true)) {
+            return true;
+        }
+
+        // Fallback: primary department match (legacy single-dept managers)
+        $userDept = isset($user['departmentId']) ? (int)$user['departmentId'] : 0;
+        if ($bDept > 0 && $userDept > 0 && $bDept === $userDept) {
+            return true;
+        }
+
+        return false;
+    }
+
 
     public static function mapRow(array $r): array
     {
@@ -331,16 +370,30 @@ class BookingService
             $where[] = 'b.RequesterUserId = ?';
             $bind[] = $user['id'];
         } elseif ($user['role'] === 'Manager') {
-            // Own department
-            if ($user['departmentId']) {
-                $where[] = 'b.DepartmentId = ?';
-                $bind[] = $user['departmentId'];
-            } else {
-                $where[] = 'b.RequesterUserId = ?';
-                $bind[] = $user['id'];
+            // Manager sees bookings for any department they manage, or where they are the assigned DepartmentManagerId.
+            $managed = array_map('intval', $user['managedDepartmentIds'] ?? []);
+            $uid = (int)$user['id'];
+            $parts = [];
+            $parts[] = 'b.DepartmentManagerId = ?';
+            $bind[] = $uid;
+            if ($managed) {
+                $ph = implode(',', array_fill(0, count($managed), '?'));
+                $parts[] = "b.DepartmentId IN ($ph)";
+                foreach ($managed as $d) {
+                    $bind[] = $d;
+                }
             }
+            // Also include primary department if set and not already covered
+            if (!empty($user['departmentId'])) {
+                $primary = (int)$user['departmentId'];
+                if (!in_array($primary, $managed, true)) {
+                    $parts[] = 'b.DepartmentId = ?';
+                    $bind[] = $primary;
+                }
+            }
+            $where[] = '(' . implode(' OR ', $parts) . ')';
         }
-        // HR / Admin: all unless scope=mine
+        // ReviewingOfficer / Administrator: all unless scope=mine
 
         if (!empty($params['venueId'])) {
             $where[] = 'b.VenueId = ?';
@@ -359,6 +412,11 @@ class BookingService
             $bind[] = substr((string)$params['to'], 0, 10);
         }
 
+        if ($scope === 'awaiting' && !$status) {
+            $status = ($user['role'] ?? '') === 'Manager'
+                ? self::STATUS_PENDING_MANAGER
+                : implode(',', [self::STATUS_PENDING_HR, self::STATUS_MANAGER_VALIDATED]);
+        }
         if (!$status && ($params['view'] ?? '') === 'calendar') {
             // Calendar default: everything still relevant (no declined / cancelled / revision).
             $status = implode(',', [
@@ -379,10 +437,34 @@ class BookingService
         $stmt = $pdo->prepare($sql);
         $stmt->execute($bind);
         $rows = array_map([self::class, 'mapRow'], $stmt->fetchAll());
-        if (in_array($user['role'] ?? '', ['ReviewingOfficer', 'ReviewingOfficer', 'Administrator'], true)) {
+        if ($scope === 'awaiting') {
+            $rows = self::filterAwaiting($user, $rows);
+        }
+        if (in_array($user['role'] ?? '', ['ReviewingOfficer', 'Administrator'], true)) {
             $rows = self::annotateCompeting($rows);
         }
         return $rows;
+    }
+
+    /** Keep only the requests this user can act on right now (never their own, only their stage). */
+    private static function filterAwaiting(array $user, array $rows): array
+    {
+        $uid = (int)$user['id'];
+        $reviewers = self::finalValidatorUserIds();
+        $admins = self::usersByRole('Administrator');
+        return array_values(array_filter($rows, function (array $r) use ($user, $uid, $reviewers, $admins): bool {
+            $req = (int)$r['requesterId'];
+            if ($req === $uid) {
+                return false;
+            }
+            if ($r['status'] === self::STATUS_PENDING_MANAGER) {
+                return ($user['role'] ?? '') === 'Manager' && self::managerCanAccessBooking($user, $r);
+            }
+            if (in_array($r['status'], [self::STATUS_PENDING_HR, self::STATUS_MANAGER_VALIDATED], true)) {
+                return in_array($uid, self::eligibleDeciderIds($req, $reviewers, $admins), true);
+            }
+            return false;
+        }));
     }
 
     public static function validatePayload(array $payload, ?int $excludeBookingId = null, ?array $user = null): array
@@ -561,34 +643,75 @@ $conflict = self::findConflict(
             if (!$deptId && !empty($user['managedDepartmentIds'])) {
                 $deptId = (int)$user['managedDepartmentIds'][0];
             }
-            $mgrId = isset($payload['departmentManagerId']) ? (int)$payload['departmentManagerId'] : null;
-            if (!$mgrId && $deptId) {
-                // 1) Official department manager (Departments.ManagerUserId)
+
+            // Resolve DepartmentManagerId reliably (do not fully trust a missing/zero form value).
+            // Priority:
+            //   1. Official Departments.ManagerUserId when that user is active and has Manager role
+            //   2. Payload departmentManagerId when valid
+            //   3. Any active Manager whose Users.DepartmentId matches
+            $mgrId = null;
+            $payloadMgr = isset($payload['departmentManagerId']) ? (int)$payload['departmentManagerId'] : 0;
+
+            if ($deptId) {
+                // 1) Official department manager (must be active Manager)
                 $q = $pdo->prepare(
-                    "SELECT ManagerUserId FROM dbo.Departments WHERE DepartmentId = ? AND IsActive = 1"
+                    "SELECT d.ManagerUserId
+                     FROM dbo.Departments d
+                     INNER JOIN dbo.Users u ON u.UserId = d.ManagerUserId
+                     INNER JOIN dbo.Roles r ON r.RoleId = u.RoleId
+                     WHERE d.DepartmentId = ? AND d.IsActive = 1
+                       AND u.IsActive = 1 AND r.RoleCode = 'Manager'"
                 );
                 $q->execute([$deptId]);
-                $mgrId = (int)$q->fetchColumn() ?: null;
-                // 2) Fallback: any active user with Manager role in that department
+                $official = (int)$q->fetchColumn() ?: null;
+                if ($official) {
+                    $mgrId = $official;
+                }
+
+                // 2) Accept form value only if it points to an active Manager
+                if (!$mgrId && $payloadMgr > 0) {
+                    $q = $pdo->prepare(
+                        "SELECT u.UserId FROM dbo.Users u
+                         INNER JOIN dbo.Roles r ON r.RoleId = u.RoleId
+                         WHERE u.UserId = ? AND u.IsActive = 1 AND r.RoleCode = 'Manager'"
+                    );
+                    $q->execute([$payloadMgr]);
+                    $mgrId = (int)$q->fetchColumn() ?: null;
+                }
+
+                // 3) Fallback: any active Manager in that department
                 if (!$mgrId) {
                     $q = $pdo->prepare(
-                        "SELECT TOP 1 u.UserId FROM dbo.Users u INNER JOIN dbo.Roles r ON r.RoleId = u.RoleId
-                         WHERE r.RoleCode = 'Manager' AND u.IsActive = 1 AND u.DepartmentId = ? ORDER BY u.UserId"
+                        "SELECT TOP 1 u.UserId FROM dbo.Users u
+                         INNER JOIN dbo.Roles r ON r.RoleId = u.RoleId
+                         WHERE r.RoleCode = 'Manager' AND u.IsActive = 1 AND u.DepartmentId = ?
+                         ORDER BY u.UserId"
                     );
                     $q->execute([$deptId]);
                     $mgrId = (int)$q->fetchColumn() ?: null;
                 }
+            } elseif ($payloadMgr > 0) {
+                // No department resolved, but form sent a manager id — still try to use it if valid
+                $q = $pdo->prepare(
+                    "SELECT u.UserId FROM dbo.Users u
+                     INNER JOIN dbo.Roles r ON r.RoleId = u.RoleId
+                     WHERE u.UserId = ? AND u.IsActive = 1 AND r.RoleCode = 'Manager'"
+                );
+                $q->execute([$payloadMgr]);
+                $mgrId = (int)$q->fetchColumn() ?: null;
             }
+
             // Never route a request to the requester as their own manager.
             if ($mgrId && (int)$mgrId === (int)$user['id']) {
                 $mgrId = null;
             }
-            // Who needs whose approval:
-            //   Employee      -> department Manager -> HR (an Employee with no active manager goes straight to HR)
-            //   Manager       -> HR (manager step skipped)
-            //   HR / Admin    -> NO approver: their bookings are official and confirmed immediately.
-            // Whatever overlaps a confirmed booking is then handled automatically (see resolveCompetitors()).
-            // An optional written note (bypassReason / reason) is kept on the booking when one is given.
+            // Who needs whose approval (strict independent approval — no self-approval):
+            //   Employee      -> department Manager -> Reviewing Officer
+            //                   (Employee with no active manager escalates straight to Reviewing Officer)
+            //   Manager       -> Reviewing Officer (manager step skipped; cannot self-validate)
+            //   ReviewingOfficer / Administrator -> Reviewing Officer stage
+            //                   (must go through independent final decision; owner cannot decide own booking)
+            // An optional written note (bypassReason / reason) is recorded when provided.
             $initial = self::STATUS_PENDING_MANAGER;
             $bypassReason = null;
             $reachedHrAt = null;
@@ -596,15 +719,24 @@ $conflict = self::findConflict(
                 $initial = self::STATUS_PENDING_HR;
                 $mgrId = null;
                 $reachedHrAt = true;
-            } elseif (in_array($user['role'], ['ReviewingOfficer', 'ReviewingOfficer', 'Administrator'], true)) {
+            } elseif (in_array($user['role'], ['ReviewingOfficer', 'Administrator'], true)) {
+                // Independent approval required — do not auto-confirm own booking
                 $mgrId = null;
-                $initial = self::STATUS_APPROVED;
+                $initial = self::STATUS_PENDING_HR;
+                $reachedHrAt = true;
                 $note = trim((string)($payload['bypassReason'] ?? $payload['reason'] ?? ''));
                 $bypassReason = $note !== '' ? $note : null;
             } elseif ($user['role'] === 'Employee' && !$mgrId) {
-                // No active manager for department → escalate to HR immediately
+                // No active manager for department → escalate to Reviewing Officer immediately
                 $initial = self::STATUS_PENDING_HR;
                 $reachedHrAt = true;
+                $bypassReason = 'No active department manager is assigned; manager validation was bypassed and the request went straight to the Reviewing Officer.';
+            }
+
+            // A request that goes straight to final review must have someone independent who can decide it.
+            if ($initial === self::STATUS_PENDING_HR && !self::eligibleDeciderIds((int)$user['id'])) {
+                $pdo->rollBack();
+                Response::error('No independent Reviewing Officer is available to decide this request, so it was not submitted. Ask an Administrator to activate another Reviewing Officer.', 409);
             }
 
             // Prefer extended columns when migrations 12/13 have been applied
@@ -693,13 +825,15 @@ $conflict = self::findConflict(
 
             RequirementOptions::attach($pdo, $id, $reqItems);
             $histMsg = 'Submitted';
-            if ($initial === self::STATUS_APPROVED) {
-                $histMsg = 'Official booking by ' . $user['role'] . ' (confirmed immediately, no approver needed)'
-                    . ($bypassReason ? ': ' . $bypassReason : '');
+            if ($initial === self::STATUS_PENDING_MANAGER && $mgrId) {
+                $histMsg = 'Submitted — assigned to department manager (UserId ' . (int)$mgrId . ')';
             } elseif ($initial === self::STATUS_PENDING_HR && $user['role'] === 'Employee' && !$mgrId) {
-                $histMsg = 'Submitted — no active department manager; escalated to HR';
+                $histMsg = 'Submitted — no active department manager; escalated to Reviewing Officer';
             } elseif ($initial === self::STATUS_PENDING_HR && $user['role'] === 'Manager') {
                 $histMsg = 'Submitted by Manager (manager stage skipped)';
+            } elseif ($initial === self::STATUS_PENDING_HR && in_array($user['role'], ['ReviewingOfficer', 'Administrator'], true)) {
+                $histMsg = 'Submitted by ' . $user['role'] . ' (requires independent Reviewing Officer decision)'
+                    . ($bypassReason ? ': ' . $bypassReason : '');
             }
             self::history($pdo, $id, null, $initial, $user['id'], $histMsg);
             $pdo->commit();
@@ -707,9 +841,7 @@ $conflict = self::findConflict(
             ActivityLog::write($user['id'], $user['email'], 'booking.create', 'booking', (string)$id, ['ref' => $ref]);
 
             if ($initial === self::STATUS_PENDING_HR) {
-                foreach (self::finalValidatorUserIds() as $hrId) {
-                    NotificationService::notify($hrId, 'Booking ready for final decision', 'Request ' . $ref . ' awaits decision.', 'booking-details.html?id=' . $id);
-                }
+                self::notifyDeciders((int)$user['id'], 'Booking ready for final decision', 'Request ' . $ref . ' (' . $user['name'] . ') awaits the Reviewing Officer\'s decision.', 'booking-details.html?id=' . $id);
             }
             if ($mgrId) {
                 NotificationService::notify(
@@ -749,14 +881,15 @@ $conflict = self::findConflict(
             Response::error('Booking is not awaiting manager validation.', 409);
         }
         BookingWorkflow::assertTransition($b['status'], self::STATUS_PENDING_HR, 'validate');
-        if ($b['requesterId'] === $user['id']) {
+        if ((int)$b['requesterId'] === (int)$user['id']) {
             Response::error('You cannot validate your own request.', 403);
         }
-        // Managers must share the request's department (no open-ended validation)
-        if ($user['role'] === 'Manager') {
-            if (!$user['departmentId'] || !$b['departmentId'] || (int)$user['departmentId'] !== (int)$b['departmentId']) {
-                Response::error('You can only validate requests from your own department.', 403);
-            }
+        // Only the Manager assigned to the request's department validates it (Administrators do not).
+        if (($user['role'] ?? '') !== 'Manager' || !self::managerCanAccessBooking($user, $b)) {
+            Response::error('Only the Manager of the requester\'s department can validate this request.', 403);
+        }
+        if (!self::eligibleDeciderIds((int)$b['requesterId'])) {
+            Response::error('No Reviewing Officer is available to take the final decision, so this request cannot be forwarded yet. Ask an Administrator to activate a Reviewing Officer.', 409);
         }
 
         $pdo = Database::pdo();
@@ -820,12 +953,10 @@ $conflict = self::findConflict(
             NotificationService::notify(
                 $b['requesterId'],
                 'Request validated',
-                'Your booking ' . $b['ref'] . ' was validated and sent to HR.',
+                'Your booking ' . $b['ref'] . ' was validated by your manager and sent to the Reviewing Officer for the final decision.',
                 'booking-details.html?id=' . $id
             );
-            foreach (self::finalValidatorUserIds() as $hrId) {
-                NotificationService::notify($hrId, 'Booking ready for final decision', 'Request ' . $b['ref'] . ' awaits decision.', 'booking-details.html?id=' . $id);
-            }
+            self::notifyDeciders((int)$b['requesterId'], 'Booking ready for final decision', 'Request ' . $b['ref'] . ' was validated by the manager and awaits the Reviewing Officer\'s decision.', 'booking-details.html?id=' . $id);
         }
 
         return $now;
@@ -841,11 +972,8 @@ $conflict = self::findConflict(
             Response::error('Booking is not awaiting HR decision.', 409);
         }
         BookingWorkflow::assertTransition($b['status'], self::STATUS_APPROVED, 'approve');
-        // Employees/Managers can never approve their own request. HR/Admin bookings need no approver, so one that is
-        // still pending (created before this rule was restored) may be confirmed by its owner.
-        if ($b['requesterId'] === $user['id'] && !in_array($user['role'], ['ReviewingOfficer', 'ReviewingOfficer', 'Administrator'], true)) {
-            Response::error('You cannot approve your own request.', 403);
-        }
+        // Only an independent Reviewing Officer may approve (never the requester, never by role alone).
+        self::requireDecider($user, $b, 'approve');
 
         $reqs = array_map(static fn($r) => [$r['optionId'], $r['name'], $r['quantity']], RequirementOptions::forBooking($id));
 
@@ -921,10 +1049,19 @@ $conflict = self::findConflict(
             Response::error('Booking cannot be declined in its current status.', 409);
         }
 
-        if ($b['requesterId'] === $user['id']) {
+        if ((int)$b['requesterId'] === (int)$user['id']) {
             Response::error('You cannot decline your own request.', 403);
         }
-        $newStatus = ($user['role'] === 'Manager') ? self::STATUS_REJECTED_MANAGER : self::STATUS_DECLINED;
+        // Manager rejects at the manager-validation stage; the Reviewing Officer declines at final review.
+        $atManagerStage = $b['status'] === self::STATUS_PENDING_MANAGER;
+        if ($atManagerStage) {
+            if (($user['role'] ?? '') !== 'Manager' || !self::managerCanAccessBooking($user, $b)) {
+                Response::error('Only the Manager of the requester\'s department can reject a request at the manager-validation stage.', 403);
+            }
+        } else {
+            self::requireDecider($user, $b, 'decline');
+        }
+        $newStatus = $atManagerStage ? self::STATUS_REJECTED_MANAGER : self::STATUS_DECLINED;
         $pdo = Database::pdo();
         $pdo->prepare(
             "UPDATE dbo.Bookings SET Status = ?, DeclineReason = ?, HrNotes = COALESCE(?, HrNotes),
@@ -943,7 +1080,12 @@ $conflict = self::findConflict(
         self::history($pdo, $id, $b['status'], $newStatus, $user['id'], $reason);
 
         ActivityLog::write($user['id'], $user['email'], 'booking.decline', 'booking', (string)$id, ['reason' => $reason]);
-        NotificationService::notify($b['requesterId'], 'Booking declined', 'Your booking ' . $b['ref'] . ' was declined.', 'booking-details.html?id=' . $id);
+        NotificationService::notify(
+            $b['requesterId'],
+            $atManagerStage ? 'Booking rejected by your manager' : 'Booking declined',
+            'Your booking ' . $b['ref'] . ($atManagerStage ? ' was rejected by your department manager: ' : ' was declined by the Reviewing Officer: ') . $reason,
+            'booking-details.html?id=' . $id
+        );
 
         return self::getById($id);
     }
@@ -955,12 +1097,10 @@ $conflict = self::findConflict(
         if (!$b) {
             Response::error('Booking not found.', 404);
         }
-        if (!in_array($b['status'], [self::STATUS_PENDING_HR, self::STATUS_APPROVED], true)) {
+        if (!in_array($b['status'], [self::STATUS_PENDING_HR, self::STATUS_MANAGER_VALIDATED, self::STATUS_APPROVED, self::STATUS_RESCHEDULED], true)) {
             Response::error('Booking cannot be rescheduled in its current status.', 409);
         }
-        if ($b['requesterId'] === $user['id']) {
-            Response::error('You cannot propose a reschedule for your own request.', 403);
-        }
+        self::requireDecider($user, $b, 'propose a new schedule for');
         $merged = array_merge($b, [
             'venueId' => $payload['venueId'] ?? $b['venueId'],
             'date' => $payload['date'] ?? $b['date'],
@@ -1023,12 +1163,17 @@ $conflict = self::findConflict(
                     $pdo->rollBack();
                     Response::error('Proposal no longer available (conflict).', 409);
                 }
+                BookingWorkflow::assertTransition(self::STATUS_PROPOSED, self::STATUS_RESCHEDULED, 'accept the proposed schedule');
                 $pdo->prepare(
                     "UPDATE dbo.Bookings SET VenueId = ?, BookingDate = ?, StartTime = ?, EndTime = ?, Status = ?,
+                        DecidedAt = SYSUTCDATETIME(),
                         ProposedVenueId = NULL, ProposedDate = NULL, ProposedStartTime = NULL, ProposedEndTime = NULL,
                         StatusBeforeProposal = NULL, UpdatedAt = SYSUTCDATETIME() WHERE BookingId = ?"
-                )->execute([$pv, $b['proposedDate'], self::normalizeTime($b['proposedStartTime']), self::normalizeTime($b['proposedEndTime']), self::STATUS_APPROVED, $id]);
-                self::history($pdo, $id, self::STATUS_PROPOSED, self::STATUS_APPROVED, $user['id'], 'Requester accepted proposed schedule');
+                )->execute([$pv, $b['proposedDate'], self::normalizeTime($b['proposedStartTime']), self::normalizeTime($b['proposedEndTime']), self::STATUS_RESCHEDULED, $id]);
+                // The original schedule is kept in the history; nothing is lost.
+                self::history($pdo, $id, self::STATUS_PROPOSED, self::STATUS_RESCHEDULED, $user['id'],
+                    'Requester accepted the proposed schedule. Original: ' . $b['date'] . ' ' . $b['startTime'] . '-' . $b['endTime']
+                    . ' (venue ' . $b['venueId'] . '); new: ' . $b['proposedDate'] . ' ' . $b['proposedStartTime'] . '-' . $b['proposedEndTime'] . ' (venue ' . $pv . ').');
                 $pdo->commit();
             } catch (Throwable $e) {
                 if ($pdo->inTransaction()) {
@@ -1083,8 +1228,21 @@ $conflict = self::findConflict(
             }
         }
         ActivityLog::write($user['id'], $user['email'], 'booking.reschedule_response', 'booking', (string)$id, ['accept' => $accept]);
-        foreach (self::finalValidatorUserIds() as $hrId) {
-            NotificationService::notify($hrId, 'Reschedule ' . ($accept ? 'accepted' : 'rejected'), 'Requester responded for ' . $b['ref'] . '.', 'booking-details.html?id=' . $id);
+        // Tell whoever proposed the change, plus the Reviewing Officers who can decide this booking.
+        $who = $pdo->prepare('SELECT DecidedByUserId FROM dbo.Bookings WHERE BookingId = ?');
+        $who->execute([$id]);
+        $proposer = (int)$who->fetchColumn();
+        $audience = self::eligibleDeciderIds((int)$b['requesterId']);
+        if ($proposer > 0 && $proposer !== (int)$user['id']) {
+            $audience[] = $proposer;
+        }
+        foreach (array_unique($audience) as $uid) {
+            NotificationService::notify(
+                (int)$uid,
+                'Reschedule ' . ($accept ? 'accepted' : 'declined'),
+                $b['ref'] . ': the requester ' . ($accept ? 'accepted the new schedule.' : 'declined the new schedule; the original schedule is kept.'),
+                'booking-details.html?id=' . $id
+            );
         }
         return self::getById($id);
     }
@@ -1111,8 +1269,12 @@ $conflict = self::findConflict(
             if (!$user['departmentId'] || !$b['departmentId'] || (int)$user['departmentId'] !== (int)$b['departmentId']) {
                 Response::error('You can only review requests from your own department.', 403);
             }
-        } elseif (!in_array($user['role'], ['ReviewingOfficer', 'ReviewingOfficer', 'Administrator'], true)) {
-            Response::error('Forbidden.', 403);
+        } else {
+            // Final-review stage only, and only by an independent Reviewing Officer.
+            if ($b['status'] === self::STATUS_PENDING_MANAGER) {
+                Response::error('Only the department Manager can request a revision at the manager-validation stage.', 403);
+            }
+            self::requireDecider($user, $b, 'send back for revision');
         }
         $notes = trim((string)($payload['notes'] ?? $payload['reason'] ?? ''));
         if ($notes === '') {
@@ -1128,7 +1290,7 @@ $conflict = self::findConflict(
                 Response::error("Maximum revisions ({$maxRev}) reached. Please approve or decline this request.", 409);
             }
             // Manager comments go to ManagerNotes, HR/Admin comments to HrNotes (column chosen here, not in SQL).
-            $noteCol = in_array($user['role'], ['ReviewingOfficer', 'ReviewingOfficer', 'Administrator'], true) ? 'HrNotes' : 'ManagerNotes';
+            $noteCol = ($user['role'] ?? '') === 'Manager' ? 'ManagerNotes' : 'HrNotes';
             $stageSql = self::hasColumn($pdo, 'Bookings', 'StageEnteredAt')
                 ? ', StageEnteredAt = SYSUTCDATETIME(), ReminderCount = 0, LastReminderAt = NULL, IsOverdue = 0'
                 : '';
@@ -1259,9 +1421,7 @@ $conflict = self::findConflict(
             NotificationService::notify($b['departmentManagerId'], 'Request resubmitted', $b['ref'] . ' was revised.', 'booking-details.html?id=' . $id);
         }
         if ($next === self::STATUS_PENDING_HR) {
-            foreach (self::finalValidatorUserIds() as $hrId) {
-                NotificationService::notify($hrId, 'Request resubmitted', $b['ref'] . ' was revised and is awaiting final decision.', 'booking-details.html?id=' . $id);
-            }
+            self::notifyDeciders((int)$b['requesterId'], 'Request resubmitted', $b['ref'] . ' was revised and is awaiting final decision.', 'booking-details.html?id=' . $id);
         }
         return self::getById($id);
     }
@@ -1299,7 +1459,7 @@ $conflict = self::findConflict(
         ActivityLog::write($user['id'], $user['email'], 'booking.cancel', 'booking', (string)$id, null);
         $notify = [];
         if (in_array($b['status'], [self::STATUS_APPROVED, self::STATUS_RESCHEDULED, self::STATUS_PENDING_HR, self::STATUS_PROPOSED], true)) {
-            $notify = self::finalValidatorUserIds();
+            $notify = self::eligibleDeciderIds((int)$b['requesterId']);
         }
         if ($b['departmentManagerId']) {
             $notify[] = $b['departmentManagerId'];
@@ -1962,6 +2122,72 @@ $conflict = self::findConflict(
         return $ids;
     }
 
+    /**
+     * Who may take the FINAL decision on a booking requested by $requesterId.
+     *  - Reviewing Officers (role, or user ids appointed in Settings), never the requester.
+     *  - Administrators are NOT final deciders by default. Only when no other Reviewing Officer exists is another
+     *    Administrator used as the independent-review fallback (still never the requester).
+     * An empty list means nobody independent is available; callers must say so clearly instead of approving
+     * silently or leaving the request stuck.
+     */
+    public static function eligibleDeciderIds(int $requesterId, ?array $reviewers = null, ?array $admins = null): array
+    {
+        $reviewers = $reviewers ?? self::finalValidatorUserIds();
+        $ids = array_values(array_diff(array_map('intval', $reviewers), [$requesterId]));
+        if ($ids) {
+            return $ids;
+        }
+        $admins = $admins ?? self::usersByRole('Administrator');
+        return array_values(array_diff(array_map('intval', $admins), [$requesterId]));
+    }
+
+    public static function canDecide(array $user, array $booking): bool
+    {
+        return in_array((int)$user['id'], self::eligibleDeciderIds((int)$booking['requesterId']), true);
+    }
+
+    /** Backend gate for approve / decline / reschedule at the final-review stage. */
+    private static function requireDecider(array $user, array $booking, string $verb): void
+    {
+        if ((int)$booking['requesterId'] === (int)$user['id']) {
+            Response::error("You cannot {$verb} your own request. An independent Reviewing Officer must decide.", 403);
+        }
+        if (!self::canDecide($user, $booking)) {
+            Response::error("Only a Reviewing Officer can {$verb} a booking request.", 403);
+        }
+    }
+
+    /** Tell everyone who may take the final decision (never the requester). */
+    private static function notifyDeciders(int $requesterId, string $title, string $message, string $link): void
+    {
+        foreach (self::eligibleDeciderIds($requesterId) as $uid) {
+            NotificationService::notify($uid, $title, $message, $link);
+        }
+    }
+
+    /** What the logged-in user may do with this booking. The frontend renders buttons from this, not from guesses. */
+    public static function actionsFor(array $user, array $b): array
+    {
+        $uid = (int)$user['id'];
+        $isOwner = (int)$b['requesterId'] === $uid;
+        $status = $b['status'];
+        $atFinal = in_array($status, [self::STATUS_PENDING_HR, self::STATUS_MANAGER_VALIDATED], true);
+        $deciders = self::eligibleDeciderIds((int)$b['requesterId']);
+        $isDecider = in_array($uid, $deciders, true);
+        return [
+            'isOwner' => $isOwner,
+            'canValidate' => ($user['role'] ?? '') === 'Manager' && !$isOwner
+                && $status === self::STATUS_PENDING_MANAGER && self::managerCanAccessBooking($user, $b),
+            'canDecide' => $atFinal && $isDecider,
+            'canPropose' => $isDecider && in_array($status, [self::STATUS_PENDING_HR, self::STATUS_MANAGER_VALIDATED, self::STATUS_APPROVED, self::STATUS_RESCHEDULED], true),
+            'canOverride' => !$isOwner && Permissions::can($user, 'booking.override')
+                && in_array($status, [self::STATUS_APPROVED, self::STATUS_RESCHEDULED, self::STATUS_PROPOSED], true),
+            'canRespondReschedule' => $isOwner && $status === self::STATUS_PROPOSED,
+            'canRevise' => $isOwner && $status === self::STATUS_REVISION,
+            'noIndependentReviewer' => $atFinal && !$deciders,
+        ];
+    }
+
     private static function usersByRole(string $roleCode): array
     {
         $pdo = Database::pdo();
@@ -2196,11 +2422,7 @@ $conflict = self::findConflict(
                     'booking-details.html?id=' . $bid
                 );
             }
-            $hrIds = self::finalValidatorUserIds();
-            if (empty($hrIds)) {
-                $hrIds = self::usersByRole('Administrator');
-            }
-            foreach ($hrIds as $hrId) {
+            foreach (self::eligibleDeciderIds((int)$r['RequesterUserId']) as $hrId) {
                 NotificationService::notify($hrId, 'Escalated booking', $r['ReferenceCode'] . ' awaits final decision (manager SLA).', 'booking-details.html?id=' . $bid);
             }
         }
@@ -2248,7 +2470,7 @@ $conflict = self::findConflict(
                 'Your booking ' . $r['ReferenceCode'] . ' has exceeded the HR decision SLA. Administrators have been notified.',
                 'booking-details.html?id=' . $bid
             );
-            foreach (array_unique(array_merge($adminIds, $hrIds)) as $uid) {
+            foreach (array_diff(array_unique(array_merge($adminIds, $hrIds)), [(int)$r['RequesterUserId']]) as $uid) {
                 NotificationService::notify(
                     (int)$uid,
                     'Overdue HR decision',
@@ -2302,10 +2524,7 @@ $conflict = self::findConflict(
             if ($roleCode === 'Manager' && !empty($r['DepartmentManagerId'])) {
                 $targets[] = (int)$r['DepartmentManagerId'];
             } elseif ($roleCode === 'ReviewingOfficer') {
-                $targets = self::finalValidatorUserIds();
-                if (empty($targets)) {
-                    $targets = self::usersByRole('Administrator');
-                }
+                $targets = self::eligibleDeciderIds((int)$r['RequesterUserId']);
             }
             foreach ($targets as $uid) {
                 NotificationService::notify(

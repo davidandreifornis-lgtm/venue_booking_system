@@ -3,7 +3,8 @@
  * Uses backend/api/index.php?r=/path so NO mod_rewrite is required.
  */
 
-export const API_ENTRY = '/venue_booking_system/backend/api/index.php';
+// Resolve relative to this module so the app works under any virtual directory / base path.
+export const API_ENTRY = new URL('../backend/api/index.php', import.meta.url).pathname;
 
 async function request(method, path, body = null) {
   // Split path and its query string (e.g. /bookings?status=Approved)

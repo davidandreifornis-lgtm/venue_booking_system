@@ -409,7 +409,7 @@
         const ref = b?.ref || '(reference pending)';
         const next = {
           'Pending Manager Validation': 'Next: your department manager validates the request, then the Reviewing Officer makes the final decision. You will get a notification at each step.',
-          'Pending Review Decision': 'Next: the Reviewing Officer reviews your request and makes the final decision. You will get a notification.',
+          'Pending HR Decision': 'Next: the Reviewing Officer reviews your request and makes the final decision. You will get a notification.',
           Approved: 'This booking is already approved. The venue is reserved for you.',
         }[b?.status] || 'You can follow its progress under My requests.';
         const row = (k, v) => `<dt class="text-muted">${k}</dt><dd class="font-medium">${escapeHtml(String(v ?? '—'))}</dd>`;

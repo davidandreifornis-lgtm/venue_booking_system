@@ -26,14 +26,9 @@ brackets). **Nothing could be executed** (no PHP / SQL Server available), so run
 | 17 | `00_FULL_RESET.sql` | Re-created `admin/admin`-style demo passwords, contradicting SECURITY_FIXES.md. | Same strong demo hashes as `02_seed.sql`. |
 | 18 | iCal export | Dates not validated; backslashes / line breaks not escaped. | Validated and escaped. |
 
-## HR / Admin bookings need no approver (policy restored)
-HR and Administrator bookings are confirmed at creation again. To make that work with the newer features:
-* Booking over a **confirmed** booking is refused (409) - use the **Emergency override** (move or cancel it) first.
-* Booking over requests that are still **waiting for HR** confirms yours and automatically moves those requests to the
-  nearest free slot (or declines them, per Settings), exactly as when HR approves one request over another.
-* The emergency override keeps an optional "Also book this time for me now" step so nobody can grab the slot in between.
-* A request created by HR/Admin while the stricter rule was active, and still pending, can be confirmed by its owner.
-* Employees and Managers still cannot approve their own requests.
+## HR / Admin bookings (superseded)
+This section previously described HR/Administrator bookings being confirmed at creation. That policy was **replaced**:
+Reviewing Officer and Administrator bookings now always go to an independent Reviewing Officer. See `WORKFLOW.md`.
 
 ## Tests
 * `ChecklistTest::test03b` now asserts HR/Admin bookings are confirmed with no approver; `test01a` is back to racing HR vs Admin.

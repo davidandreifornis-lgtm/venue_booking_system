@@ -9,7 +9,7 @@ final class BookingRulesTest extends VbsTestCase
         $d = $this->mkDept('Happy Dept');
         $mgr = $this->mkUser('Manager', 'happy.mgr', $d);
         $emp = $this->mkUser('Employee', 'happy.emp', $d);
-        $hr = $this->mkUser('HR', 'happy.hr');
+        $hr = $this->mkUser('ReviewingOfficer', 'happy.hr');
         $v = $this->mkVenue('Happy Hall');
 
         $b = BookingService::create($emp, $this->payload($v, $this->date(), '09:00', '10:30'));

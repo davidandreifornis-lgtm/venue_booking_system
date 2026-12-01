@@ -67,7 +67,7 @@
       const expiredEl = document.getElementById('expired-list');
       try {
         const [pendingData, expiredData, approvedData] = await Promise.all([
-          getBookings({ status: 'Pending Reviewing Officer Decision' }),
+          getBookings({ scope: 'awaiting' }),
           getBookings({ status: 'Expired' }),
           getBookings({ status: 'Approved' }),
         ]);

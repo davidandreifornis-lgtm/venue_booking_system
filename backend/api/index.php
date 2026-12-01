@@ -154,7 +154,7 @@ function route(string $method, string $path, array $body): void
             if ($user['role'] === 'Employee' && $b['requesterId'] !== $user['id']) {
                 Response::error('Forbidden.', 403);
             }
-            if ($user['role'] === 'Manager' && $user['departmentId'] && $b['departmentId'] && $b['departmentId'] !== $user['departmentId'] && $b['requesterId'] !== $user['id']) {
+            if ($user['role'] === 'Manager' && $b['requesterId'] !== $user['id'] && !BookingService::managerCanAccessBooking($user, $b)) {
                 Response::error('Forbidden.', 403);
             }
             // Stamp "viewed" for the current stage owner (does not pause SLA)
@@ -163,6 +163,8 @@ function route(string $method, string $path, array $body): void
             } catch (Throwable $e) {
                 // non-fatal
             }
+            // What this user may do (the page builds its buttons from this, so frontend and backend cannot disagree).
+            $b['actions'] = BookingService::actionsFor($user, $b);
             Response::json($b);
         }
         if ($method === 'PUT') {
@@ -181,8 +183,7 @@ function route(string $method, string $path, array $body): void
         if ($user['role'] === 'Employee' && $b['requesterId'] !== $user['id']) {
             Response::error('Forbidden.', 403);
         }
-        if ($user['role'] === 'Manager' && $user['departmentId'] && $b['departmentId']
-            && (int)$b['departmentId'] !== (int)$user['departmentId'] && $b['requesterId'] !== $user['id']) {
+        if ($user['role'] === 'Manager' && (int)$b['requesterId'] !== (int)$user['id'] && !BookingService::managerCanAccessBooking($user, $b)) {
             Response::error('Forbidden.', 403);
         }
         Response::json(['items' => $b['statusHistory'] ?? BookingService::getStatusHistory($id)]);
@@ -221,7 +222,9 @@ function route(string $method, string $path, array $body): void
     }
     if (preg_match('#^/bookings/(\d+)/request-revision$#', $path, $m) && $method === 'POST') {
         $user = Auth::requireUser();
-        Permissions::require($user, 'booking.validate');
+        if (!Permissions::can($user, 'booking.validate') && !Permissions::can($user, 'booking.decide')) {
+            Response::error('Forbidden.', 403);
+        }
         Response::json(BookingService::requestRevision($user, (int)$m[1], $body));
     }
     if (preg_match('#^/bookings/(\d+)/respond-reschedule$#', $path, $m) && $method === 'POST') {

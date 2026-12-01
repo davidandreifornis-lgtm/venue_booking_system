@@ -68,7 +68,7 @@
         const data = await getBookings({ scope: 'mine' });
         const list = Array.isArray(data) ? data : data?.items || [];
         document.getElementById('card-pending').textContent = String(
-          list.filter((b) => ['Pending Manager Validation', 'Manager Validated', 'Pending Review Decision'].includes(b.status)).length
+          list.filter((b) => ['Pending Manager Validation', 'Manager Validated', 'Pending HR Decision'].includes(b.status)).length
         );
         document.getElementById('card-approved').textContent = String(list.filter((b) => b.status === 'Approved').length);
         document.getElementById('card-upcoming').textContent = String(

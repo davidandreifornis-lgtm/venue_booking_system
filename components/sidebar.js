@@ -50,6 +50,7 @@ const NAV = {
   Administrator: [
     { section: 'Overview' },
     { href: 'admin-dashboard.html', label: 'Dashboard', icon: 'dash' },
+    { href: 'pending-requests.html', label: 'Pending Decisions', icon: 'inbox' },
     { section: 'Manage' },
     { href: 'users.html', label: 'Users', icon: 'users' },
     { href: 'departments.html', label: 'Departments', icon: 'building' },

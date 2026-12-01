@@ -20,7 +20,7 @@ final class ChecklistTest extends VbsTestCase
     public function test01a_simultaneous_direct_bookings_confirm_at_most_one(): void
     {
         $v = $this->mkVenue('Race Hall');
-        $hr = $this->mkUser('HR', 'race.hr');
+        $hr = $this->mkUser('ReviewingOfficer', 'race.hr');
         $admin = $this->mkUser('Administrator', 'race.admin');
 
         for ($round = 0; $round < 5; $round++) {
@@ -41,8 +41,8 @@ final class ChecklistTest extends VbsTestCase
         $d = $this->mkDept('Race Dept');
         $e1 = $this->mkUser('Employee', 'race.e1', $d);
         $e2 = $this->mkUser('Employee', 'race.e2', $d);
-        $h1 = $this->mkUser('HR', 'race.h1');
-        $h2 = $this->mkUser('HR', 'race.h2');
+        $h1 = $this->mkUser('ReviewingOfficer', 'race.h1');
+        $h2 = $this->mkUser('ReviewingOfficer', 'race.h2');
         $v = $this->mkVenue('Race Hall 2');
 
         for ($round = 0; $round < 6; $round++) {
@@ -139,17 +139,24 @@ final class ChecklistTest extends VbsTestCase
         $this->assertNotSame('Approved', $this->statusOf($b['id']));
     }
 
-    public function test03b_hr_and_admin_bookings_are_confirmed_without_an_approver(): void
+    public function test03b_reviewing_officer_and_admin_bookings_wait_for_an_independent_decision(): void
     {
-        $hr = $this->mkUser('HR', 'self.hr');
+        $ro = $this->mkUser('ReviewingOfficer', 'self.ro');
+        $other = $this->mkUser('ReviewingOfficer', 'self.ro2');
         $admin = $this->mkUser('Administrator', 'self.admin');
-        $v = $this->mkVenue('Self Hall HR');
+        $v = $this->mkVenue('Self Hall RO');
 
-        $b = BookingService::create($hr, $this->payload($v, $this->date(), '09:00', '10:00'));
-        $this->assertSame('Approved', $b['status'], 'HR bookings are official and need no approver.');
+        $b = BookingService::create($ro, $this->payload($v, $this->date(), '09:00', '10:00'));
+        $this->assertSame('Pending HR Decision', $b['status'], 'Reviewing Officer bookings are never auto-approved.');
+        $this->assertRejected(fn() => BookingService::approve($ro, $b['id'], []), [403]);
 
         $b2 = BookingService::create($admin, $this->payload($v, $this->date(), '13:00', '14:00'));
-        $this->assertSame('Approved', $b2['status'], 'Administrator bookings are official and need no approver.');
+        $this->assertSame('Pending HR Decision', $b2['status'], 'Administrator bookings are never auto-approved.');
+        $this->assertRejected(fn() => BookingService::approve($admin, $b2['id'], []), [403]);
+
+        // An independent Reviewing Officer can decide both.
+        $this->assertSame('Approved', BookingService::approve($other, $b['id'], [])['status']);
+        $this->assertSame('Approved', BookingService::approve($other, $b2['id'], [])['status']);
 
         // Employees still can never approve themselves.
         $emp = $this->mkUser('Employee', 'self.emp');
@@ -243,7 +250,7 @@ final class ChecklistTest extends VbsTestCase
         $d = $this->mkDept('Resched Dept');
         $emp = $this->mkUser('Employee', 'rs.emp', $d);
         $other = $this->mkUser('Employee', 'rs.other', $d);
-        $hr = $this->mkUser('HR', 'rs.hr');
+        $hr = $this->mkUser('ReviewingOfficer', 'rs.hr');
         $v = $this->mkVenue('Resched Hall');
         $date = $this->date();
 
@@ -275,7 +282,7 @@ final class ChecklistTest extends VbsTestCase
     {
         $d = $this->mkDept('Resched Dept 2');
         $emp = $this->mkUser('Employee', 'rs2.emp', $d);
-        $hr = $this->mkUser('HR', 'rs2.hr');
+        $hr = $this->mkUser('ReviewingOfficer', 'rs2.hr');
         $v = $this->mkVenue('Resched Hall 2');
         $date = $this->date();
         $b = $this->insertBooking($v, $emp['id'], $date, '14:00', '15:00', 'Approved', $d);
@@ -371,14 +378,14 @@ final class ChecklistTest extends VbsTestCase
     {
         $d = $this->mkDept('Last HR Dept');
         $emp = $this->mkUser('Employee', 'lasthr.emp', $d);
-        $hr = $this->mkUser('HR', 'lasthr.hr');
+        $hr = $this->mkUser('ReviewingOfficer', 'lasthr.hr');
         $admin = $this->mkUser('Administrator', 'lasthr.admin');
         $v = $this->mkVenue('Last HR Hall');
         $b = $this->insertBooking($v, $emp['id'], $this->date(), '09:00', '10:00', 'Pending HR Decision', $d);
 
         // Make our HR user the only active HR (restore the seeded ones afterwards).
         $seeded = $this->pdo->query("SELECT u.UserId FROM dbo.Users u JOIN dbo.Roles r ON r.RoleId=u.RoleId
-                                     WHERE r.RoleCode='HR' AND u.IsActive=1 AND u.Email NOT LIKE 'vbt.%'")->fetchAll(PDO::FETCH_COLUMN);
+                                     WHERE r.RoleCode='ReviewingOfficer' AND u.IsActive=1 AND u.Email NOT LIKE 'vbt.%'")->fetchAll(PDO::FETCH_COLUMN);
         try {
             foreach ($seeded as $id) { $this->pdo->exec("UPDATE dbo.Users SET IsActive=0 WHERE UserId=" . (int)$id); }
             $this->pdo->exec('DELETE FROM dbo.Notifications');
@@ -425,7 +432,7 @@ final class ChecklistTest extends VbsTestCase
         $s = $this->pdo->prepare(
             "SELECT COUNT(*) FROM dbo.Notifications n
              JOIN dbo.Users u ON u.UserId = n.UserId JOIN dbo.Roles r ON r.RoleId = u.RoleId
-             WHERE n.LinkUrl LIKE ? AND u.IsActive = 1 AND u.UserId <> ? AND r.RoleCode IN ('Manager','HR','Administrator')"
+             WHERE n.LinkUrl LIKE ? AND u.IsActive = 1 AND u.UserId <> ? AND r.RoleCode IN ('Manager','ReviewingOfficer','Administrator')"
         );
         $s->execute(['%id=' . $bookingId, $requesterId]);
         return (int)$s->fetchColumn() > 0;
