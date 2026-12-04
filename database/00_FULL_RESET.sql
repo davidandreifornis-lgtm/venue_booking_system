@@ -277,11 +277,9 @@ CREATE TABLE dbo.RequirementOptions (
   SortOrder    INT NOT NULL CONSTRAINT DF_ReqOpt_Sort DEFAULT (0),
   IsActive     BIT NOT NULL CONSTRAINT DF_ReqOpt_Active DEFAULT (1),
   TotalStock   INT NULL,
-  StockScope   NVARCHAR(16) NOT NULL CONSTRAINT DF_ReqOpt_Scope DEFAULT (N'Shared'),
   CreatedAt    DATETIME2(0) NOT NULL CONSTRAINT DF_ReqOpt_Created DEFAULT (SYSUTCDATETIME()),
   CONSTRAINT UQ_ReqOpt_Name UNIQUE (Name),
-  CONSTRAINT CK_ReqOpt_Max CHECK (MaxQuantity >= 1),
-  CONSTRAINT CK_ReqOpt_Scope CHECK (StockScope IN (N'Shared', N'PerVenue'))
+  CONSTRAINT CK_ReqOpt_Max CHECK (MaxQuantity >= 1)
 );
 
 CREATE TABLE dbo.BookingRequirements (
@@ -439,12 +437,12 @@ INSERT INTO dbo.Venues (Name, Location, Capacity, Equipment, Status) VALUES
   (N'Auditorium',        N'Building 2, Ground Floor', 100, N'Stage,PA System,Projector', N'Available'),
   (N'Meeting Pod 1',     N'Building 1, Floor 1', 4,   N'TV Screen', N'Available');
 
-INSERT INTO dbo.RequirementOptions (Name, Description, MaxQuantity, SortOrder, TotalStock, StockScope) VALUES
-  (N'Projector',           N'Projector and screen',        1,  1, 3,    N'Shared'),
-  (N'Microphone',          N'Wireless microphone',         5,  2, 10,   N'Shared'),
-  (N'Extra chairs',        N'Additional chairs',           50, 3, NULL, N'PerVenue'),
-  (N'Catering',            N'Snacks / refreshments',       1,  4, NULL, N'Shared'),
-  (N'Video conferencing',  N'Camera and speaker setup',    1,  5, 2,    N'Shared');
+INSERT INTO dbo.RequirementOptions (Name, Description, MaxQuantity, SortOrder, TotalStock) VALUES
+  (N'Projector',           N'Projector and screen',        1,  1, 3),
+  (N'Microphone',          N'Wireless microphone',         5,  2, 10),
+  (N'Extra chairs',        N'Additional chairs',           50, 3, NULL),
+  (N'Catering',            N'Snacks / refreshments',       1,  4, NULL),
+  (N'Video conferencing',  N'Camera and speaker setup',    1,  5, 2);
 
 INSERT INTO dbo.ApprovalRules (Name, RoleCode, Stage, DepartmentId, SortOrder) VALUES
   (N'Manager validates department requests', N'Manager',       N'Pending Manager Validation', NULL, 10),

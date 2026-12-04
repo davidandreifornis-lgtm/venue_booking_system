@@ -13,7 +13,6 @@ class RequirementOptions
             'name' => $r['Name'],
             'description' => $r['Description'],
             'maxQuantity' => (int)$r['MaxQuantity'],
-            'stockScope' => ($r['StockScope'] ?? 'Shared') === 'PerVenue' ? 'PerVenue' : 'Shared',
             'totalStock' => isset($r['TotalStock']) && $r['TotalStock'] !== null ? (int)$r['TotalStock'] : null,
             'sortOrder' => (int)$r['SortOrder'],
             'isActive' => (bool)$r['IsActive'],
@@ -37,7 +36,6 @@ class RequirementOptions
         $sort = (int)($p['sortOrder'] ?? 0);
         $stock = (isset($p['totalStock']) && $p['totalStock'] !== '' && $p['totalStock'] !== null) ? max(0, (int)$p['totalStock']) : null;
         $active = array_key_exists('isActive', $p) ? (int)(bool)$p['isActive'] : 1;
-        $scope = ($p['stockScope'] ?? 'Shared') === 'PerVenue' ? 'PerVenue' : 'Shared';
         $pdo = Database::pdo();
         $dup = $pdo->prepare('SELECT COUNT(*) FROM dbo.RequirementOptions WHERE Name = ? AND OptionId <> ?');
         $dup->execute([$name, (int)$id]);
@@ -45,11 +43,11 @@ class RequirementOptions
             Response::error('An option with this name already exists.', 409);
         }
         if ($id) {
-            $pdo->prepare('UPDATE dbo.RequirementOptions SET Name=?, Description=?, MaxQuantity=?, SortOrder=?, IsActive=?, TotalStock=?, StockScope=? WHERE OptionId=?')
-                ->execute([$name, $desc, $max, $sort, $active, $stock, $scope, $id]);
+            $pdo->prepare('UPDATE dbo.RequirementOptions SET Name=?, Description=?, MaxQuantity=?, SortOrder=?, IsActive=?, TotalStock=? WHERE OptionId=?')
+                ->execute([$name, $desc, $max, $sort, $active, $stock, $id]);
         } else {
-            $pdo->prepare('INSERT INTO dbo.RequirementOptions (Name, Description, MaxQuantity, SortOrder, IsActive, TotalStock, StockScope) VALUES (?,?,?,?,?,?,?)')
-                ->execute([$name, $desc, $max, $sort, $active, $stock, $scope]);
+            $pdo->prepare('INSERT INTO dbo.RequirementOptions (Name, Description, MaxQuantity, SortOrder, IsActive, TotalStock) VALUES (?,?,?,?,?,?)')
+                ->execute([$name, $desc, $max, $sort, $active, $stock]);
             $id = (int)$pdo->lastInsertId();
         }
         $s = $pdo->prepare('SELECT * FROM dbo.RequirementOptions WHERE OptionId = ?');
@@ -108,24 +106,20 @@ class RequirementOptions
 
     /**
      * Quantity of one option already held by other bookings around [start, end).
-     * Shared stock keeps a turnaround buffer (gear must be moved between rooms);
-     * PerVenue stock only counts bookings in the same venue and needs no buffer.
+     * Stock is one pool shared by every venue (equipment is carried between rooms), so bookings in ANY venue count,
+     * and a turnaround buffer is kept before and after each one.
      */
-    private static function reserved(PDO $pdo, int $oid, string $scope, int $venueId, string $date, string $start, string $end, ?int $excludeId, bool $lock): int
+    private static function reserved(PDO $pdo, int $oid, string $date, string $start, string $end, ?int $excludeId, bool $lock): int
     {
         $statuses = self::holdingStatuses();
         $ph = implode(',', array_fill(0, count($statuses), '?'));
-        $buf = $scope === 'PerVenue' ? 0 : max(0, Settings::int('equipment_buffer_minutes', 30));
+        $buf = max(0, Settings::int('equipment_buffer_minutes', 30));
         $hint = $lock ? ' WITH (UPDLOCK, HOLDLOCK)' : '';
         $sql = "SELECT ISNULL(SUM(br.Quantity), 0) FROM dbo.BookingRequirements br
                 INNER JOIN dbo.Bookings b{$hint} ON b.BookingId = br.BookingId
                 WHERE br.OptionId = ? AND b.BookingDate = ? AND b.Status IN ($ph)
                   AND b.StartTime < ? AND b.EndTime > ?";
         $bind = array_merge([$oid, $date], $statuses, [self::shift($end, $buf), self::shift($start, -$buf)]);
-        if ($scope === 'PerVenue') {
-            $sql .= ' AND b.VenueId = ?';
-            $bind[] = $venueId;
-        }
         if ($excludeId) {
             $sql .= ' AND b.BookingId <> ?';
             $bind[] = $excludeId;
@@ -141,17 +135,16 @@ class RequirementOptions
         $pdo = Database::pdo();
         $buf = max(0, Settings::int('equipment_buffer_minutes', 30));
         foreach ($items as [$oid, $name, $qty]) {
-            $o = $pdo->prepare('SELECT TotalStock, StockScope FROM dbo.RequirementOptions WHERE OptionId = ?');
+            $o = $pdo->prepare('SELECT TotalStock FROM dbo.RequirementOptions WHERE OptionId = ?');
             $o->execute([$oid]);
             $row = $o->fetch();
             if (!$row || $row['TotalStock'] === null) {
                 continue; // unlimited
             }
-            $scope = ($row['StockScope'] ?? 'Shared') === 'PerVenue' ? 'PerVenue' : 'Shared';
-            $free = (int)$row['TotalStock'] - self::reserved($pdo, (int)$oid, $scope, $venueId, $date, $start, $end, $excludeId, true);
+            $free = (int)$row['TotalStock'] - self::reserved($pdo, (int)$oid, $date, $start, $end, $excludeId, true);
             if ($qty > $free) {
                 $msg = $name . ': only ' . max(0, $free) . ' available for that time';
-                if ($scope === 'Shared' && $buf > 0) {
+                if ($buf > 0) {
                     $msg .= " (allowing {$buf} min to move equipment between bookings)";
                 }
                 return $msg . '.';
@@ -167,13 +160,12 @@ class RequirementOptions
         $out = [];
         foreach (self::list(false) as $o) {
             if ($o['totalStock'] === null) {
-                $out[] = ['optionId' => $o['id'], 'scope' => $o['stockScope'], 'total' => null, 'reserved' => 0, 'available' => null];
+                $out[] = ['optionId' => $o['id'], 'total' => null, 'reserved' => 0, 'available' => null];
                 continue;
             }
-            $held = self::reserved($pdo, $o['id'], $o['stockScope'], $venueId, $date, $start, $end, $excludeId, false);
+            $held = self::reserved($pdo, $o['id'], $date, $start, $end, $excludeId, false);
             $out[] = [
                 'optionId' => $o['id'],
-                'scope' => $o['stockScope'],
                 'total' => $o['totalStock'],
                 'reserved' => $held,
                 'available' => max(0, $o['totalStock'] - $held),

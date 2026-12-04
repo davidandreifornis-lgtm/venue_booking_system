@@ -1,5 +1,16 @@
 # Changelog: UI/UX redesign and booking experience
 
+## Latest: "Stock is counted" removed (run `database/18_remove_stock_scope.sql`)
+- The **Stock is counted** setting (Shared / Separately in each venue) is gone from Requirement Options, the API and the
+  booking form. A venue now starts with **no equipment**; you list what each room really has in its **Facilities /
+  equipment** field.
+- Requirement options are the extras people can **request** when booking (projector, microphones, catering ...). Their
+  stock is one pool shared by every venue, with the existing turnaround gap (`equipment_buffer_minutes`).
+- Migration 18 drops the `StockScope` column. Options that used to be "Separately in each venue" are set to **unlimited**
+  stock (listed when you run it) so they cannot wrongly block bookings.
+- The short-lived "built-in options appear automatically under Facilities" idea was **not kept**; nothing is added to a
+  venue unless you type it.
+
 White-dominant, blue-accented interface with a much stronger booking flow. The PHP backend, SQL Server database,
 authentication, roles, workflow rules and existing API endpoints are preserved. Backend changes are additive.
 

@@ -62,7 +62,7 @@
       { key: 'location', label: 'Location', render: (r) => escapeHtml(r.location || '—') },
       { key: 'capacity', label: 'Capacity', align: 'right' },
       { key: 'facilities', label: 'Facilities', sortable: false,
-        render: (r) => ((r.facilities || []).length ? (r.facilities || []).map((f) => `<span class="tag" style="margin:0 3px 3px 0">${escapeHtml(f)}</span>`).join('') : '<span class="muted">—</span>') },
+        render: (r) => ((r.facilities || []).length ? (r.facilities || []).map((f) => `<span class="tag" style="margin:0 3px 3px 0">${escapeHtml(f)}</span>`).join('') : '<span class="muted">None</span>') },
       { key: 'status', label: 'Status', sortValue: (r) => stateOf(r), render: statusBadgeHtml },
       { key: 'actions', label: 'Actions', sortable: false, className: 'nowrap',
         render: (r) => {
@@ -227,6 +227,7 @@
             <div>
               <label class="block text-[11px] uppercase tracking-[0.08em] text-muted mb-1">Facilities / equipment (comma separated)</label>
               <input name="equipment" value="${escapeHtml(venue?.equipment || '')}" placeholder="Projector, Whiteboard, Video conferencing" class="w-full border border-rule rounded-sm px-3 py-2 text-sm" />
+              <p class="form-hint">A new venue has <b>no equipment</b> until you list it here. Add only what is permanently in this room. People can also request extras (projector, microphones…) when booking; those are managed under Requirement Options.</p>
             </div>
             <div>
               <label class="block text-[11px] uppercase tracking-[0.08em] text-muted mb-1">Description</label>

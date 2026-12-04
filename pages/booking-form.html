@@ -442,7 +442,7 @@
           const checked = !!p?.checked && !out;
           const qty = Math.max(1, Math.min(Number(p?.qty) || 1, cap || 1));
           let note = '';
-          if (limited) note = out ? 'Not available at this time' : `${left} of ${a.total} available${a.scope === 'PerVenue' ? ' in this venue' : ''}`;
+          if (limited) note = out ? 'Not available at this time' : `${left} of ${a.total} available`;
           else if (o.totalStock != null) note = `${o.totalStock} in stock`;
           return `
             <label class="check" style="border:1px solid var(--border);border-radius:var(--radius-sm);padding:8px 10px;${out ? 'opacity:.55' : ''}">

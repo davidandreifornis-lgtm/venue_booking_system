@@ -99,4 +99,42 @@ final class BookingExperienceTest extends VbsTestCase
         }
         $this->assertArrayHasKey('blackouts', $a);
     }
+
+    // ---------------------------------------------------------------- equipment stock is one shared pool
+
+    public function test_equipment_stock_is_one_pool_shared_by_every_venue(): void
+    {
+        $d = $this->mkDept('BX Dept 6');
+        $emp = $this->mkUser('Employee', 'bx6.emp', $d);
+        $a = $this->mkVenue('BX Hall 6A');
+        $b = $this->mkVenue('BX Hall 6B');
+        $date = $this->date();
+        $opt = RequirementOptions::save(null, ['name' => 'BX Projector', 'maxQuantity' => 2, 'totalStock' => 2]);
+
+        // An approved booking in hall A holds both projectors from 09:00 to 10:00.
+        $held = $this->insertBooking($a, $emp['id'], $date, '09:00', '10:00', 'Approved', $d);
+        RequirementOptions::attach($this->pdo, $held, [[$opt['id'], 'BX Projector', 2]]);
+
+        $free = fn(string $start, string $end) => array_values(array_filter(
+            RequirementOptions::availability($b, $date, $start, $end),
+            fn($r) => $r['optionId'] === $opt['id']
+        ))[0]['available'];
+
+        $this->assertSame(0, $free('09:00', '10:00'), 'Hall B cannot use projectors that hall A already holds.');
+        $this->assertSame(2, $free('13:00', '14:00'), 'Free again well after the turnaround gap.');
+    }
+
+    public function test_requirement_options_no_longer_have_a_stock_scope(): void
+    {
+        $o = RequirementOptions::save(null, ['name' => 'BX Whiteboard', 'maxQuantity' => 1, 'stockScope' => 'PerVenue']);
+        $this->assertArrayNotHasKey('stockScope', $o, 'The "Stock is counted" setting was removed; an old client sending it is ignored.');
+    }
+
+    public function test_a_new_venue_has_no_facilities_until_they_are_listed(): void
+    {
+        $v = $this->mkVenue('BX Empty Room');
+        $row = $this->pdo->prepare('SELECT Equipment FROM dbo.Venues WHERE VenueId = ?');
+        $row->execute([$v]);
+        $this->assertContains($row->fetchColumn(), [null, '']);
+    }
 }

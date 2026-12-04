@@ -283,6 +283,28 @@ const detail = async (id, user) => open('booking-details', user, { search: `?id=
   check('venue availability: free-today hint from real availability', /h free today|Fully booked today/.test(p.text()));
   clean(p, 'venue-availability'); p.close();
 }
+{
+  // "Stock is counted" was removed: the option form must not offer it, and a venue with no equipment says so
+  const p = await open('requirement-options', 'admin');
+  click(p.$('#btn-add')); await sleep(150);
+  const modal = p.$('.modal-panel');
+  check('requirement option form: no "Stock is counted" field', !!modal && !/Stock is counted/.test(modal.textContent) && !modal.querySelector('[name="stockScope"]'));
+  check('requirement option form keeps name, description, max quantity, stock, sort order, status',
+    ['name', 'description', 'maxQuantity', 'totalStock', 'sortOrder', 'isActive'].every((n) => modal?.querySelector(`[name="${n}"]`)));
+  p.close();
+}
+{
+  const state = makeState();
+  state.venues.push({ id: 5, name: 'Empty Room', location: 'Annex', capacity: 6, description: null, equipment: null, facilities: [], status: 'Available', isActive: true });
+  const p = await open('venues', 'admin', { state });
+  const row = [...p.$$('tbody tr')].find((tr) => /Empty Room/.test(tr.textContent));
+  check('venues: a venue with no equipment shows None', !!row && /None/.test(row.textContent));
+  click([...p.$$('button')].find((b) => /Add venue/.test(b.textContent))); await sleep(150);
+  check('venue form: explains a new venue has no equipment until listed', /no equipment/i.test(p.$('.modal-panel')?.textContent || ''));
+  const eq = p.$('.modal-panel [name="equipment"]');
+  check('venue form: equipment starts empty', !!eq && eq.value === '');
+  p.close();
+}
 for (const [page, user] of [['activity-logs', 'admin'], ['departments', 'admin'], ['settings', 'admin'], ['reports', 'admin'], ['requirement-options', 'admin']]) {
   const p = await open(page, user);
   check(`${page}: boots and renders the shell`, !!p.$('.sidebar') && !!p.$('.topbar'));

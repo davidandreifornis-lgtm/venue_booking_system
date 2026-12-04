@@ -16,7 +16,7 @@ Unzip the delivered archive. You should have a folder `venue_booking_system/` co
 1. Create an empty database (e.g. `VenueBooking`).
 2. Run the scripts in order (or the full reset for a clean install):
    - `database/00_FULL_RESET.sql` (optional – wipes and recreates everything)
-   - or the numbered scripts `01_schema.sql` … `17_booking_experience.sql`
+   - or the numbered scripts `01_schema.sql` … `18_remove_stock_scope.sql`
 3. Seed data creates demo users (passwords are strong hashes; see seed files or ROLE_RESTRUCTURE_NOTES.md).
    Typical logins after seed / migration:
    - admin / (see seed)

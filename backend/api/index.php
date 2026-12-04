@@ -1210,6 +1210,7 @@ function mapVenue(array $r): array
         'capacity' => (int)$r['Capacity'],
         'description' => isset($r['Description']) && trim((string)$r['Description']) !== '' ? $r['Description'] : null,
         'equipment' => isset($r['Equipment']) && trim((string)$r['Equipment']) !== '' ? $r['Equipment'] : null,
+        // A venue has NO equipment until someone lists it here (comma separated in the venue form).
         'facilities' => array_values(array_filter(array_map('trim', explode(',', (string)($r['Equipment'] ?? ''))), 'strlen')),
         'status' => $r['Status'],
         'isActive' => (bool)$r['IsActive'],
