@@ -3,65 +3,56 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Manager Dashboard — Venue Booking</title>
+  <title>Dashboard — Venue Booking</title>
   <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="../assets/css/tokens.css" />
   <link rel="stylesheet" href="../assets/css/shell.css" />
   <link rel="stylesheet" href="../assets/css/components.css" />
 </head>
-<body data-page-title="Manager Dashboard">
+<body data-page-title="Dashboard">
   <div id="app">
-    <div class="stat-grid">
-      <div class="stat-card"><p class="label">Awaiting validation</p><p class="value" id="card-awaiting">0</p><p class="hint">Needs your review</p></div>
-      <div class="stat-card"><p class="label">Validated this week</p><p class="value" id="card-validated">0</p><p class="hint">Sent to Reviewing Officer</p></div>
-      <div class="stat-card"><p class="label">Department upcoming</p><p class="value" id="card-upcoming">0</p><p class="hint">Approved events</p></div>
+    <div class="page-head">
+      <div><h1>Manager dashboard</h1><p>Employee requests waiting for your validation and your department's activity.</p></div>
+      <div class="page-actions"><a class="btn btn-outline" href="pending-requests.html">Review requests</a><a class="btn btn-primary" href="booking-form.html">+ Create booking</a></div>
     </div>
-    <div class="card">
-      <div class="card-body">
-        <div class="card-header-row">
-          <h2>Awaiting validation</h2>
-          <a href="pending-requests.html" class="btn btn-outline btn-sm">View all</a>
-        </div>
-        <div id="awaiting-list"></div>
-      </div>
+    <div id="stats" class="stat-grid"><div class="loading-row" style="grid-column:1/-1"><span class="spinner"></span></div></div>
+    <div class="dash-grid">
+      <div class="stack" id="main-col"></div>
+      <div class="stack" id="side-col"></div>
     </div>
   </div>
   <script type="module">
     import '../js/app.js';
     import { getBookings } from '../js/api.js';
-    import { emptyState } from '../components/empty-state.js';
-    import { statusBadge } from '../components/status-badge.js';
-    import { formatDate, formatDateShort } from '../js/utils.js';
+    import { session } from '../js/auth.js';
+    import { load, counts, tile, panel, error, bookingItems, sortBy, upcoming, trend, trendChart, quickLinks, todayIso } from '../components/dashboard-kit.js';
 
     window.__pageInit = async function () {
-      const el = document.getElementById('awaiting-list');
-      try {
-        const data = await getBookings({ scope: 'department' });
-        const list = Array.isArray(data) ? data : data?.items || [];
-        const awaiting = list.filter((b) => b.status === 'Pending Manager Validation');
-        document.getElementById('card-awaiting').textContent = String(awaiting.length);
-        document.getElementById('card-validated').textContent = '0';
-        document.getElementById('card-upcoming').textContent = String(
-          list.filter((b) => b.status === 'Approved' || b.status === 'Rescheduled').length
-        );
-        if (!awaiting.length) {
-          el.innerHTML = emptyState({ title: 'No pending requests.', hint: 'Requests from your department will appear here.' });
-        } else {
-          el.innerHTML = `<div class="table-responsive"><table class="table"><thead><tr>
-            <th>Requester</th><th>Venue</th><th>Date</th><th>Status</th><th></th>
-          </tr></thead><tbody>
-            ${awaiting.map((b) => `<tr>
-              <td>${b.requesterName || b.requester || '—'}</td>
-              <td>${b.venueName || b.venue || '—'}</td>
-              <td>${formatDateShort(b.date)}</td>
-              <td>${statusBadge(b)}</td>
-              <td><a class="btn btn-primary btn-sm" href="booking-details.html?id=${encodeURIComponent(b.id)}">Review</a></td>
-            </tr>`).join('')}
-          </tbody></table></div>`;
-        }
-      } catch {
-        el.innerHTML = emptyState({ title: 'No pending requests.', hint: 'Requests from your department will appear here.' });
-      }
+      const me = session();
+      const [awaiting, dept] = await Promise.all([
+        load(() => getBookings({ scope: 'awaiting' })),
+        load(() => getBookings({})),
+      ]);
+      // Department activity = everything the server lets this manager see, minus the manager's own bookings.
+      const deptList = dept.items.filter((b) => Number(b.requesterId) !== Number(me?.id));
+      const validated = deptList.filter((b) => b.validatedAt && b.status !== 'Pending Manager Validation');
+      const declined = deptList.filter((b) => ['Rejected by Manager', 'Declined'].includes(b.status));
+      document.getElementById('stats').innerHTML = awaiting.error ? error(awaiting.error) :
+        tile({ label: 'Awaiting validation', value: awaiting.items.length, tone: 'amber', href: 'pending-requests.html', hint: 'Needs your action' }) +
+        tile({ label: 'Validated', value: validated.length, tone: 'green', hint: 'Sent to the Reviewing Officer' }) +
+        tile({ label: 'Declined', value: declined.length, tone: 'red', hint: 'Rejected or declined' }) +
+        tile({ label: 'Department bookings', value: deptList.length }) +
+        tile({ label: 'Upcoming', value: upcoming(deptList).length, tone: 'blue', hint: 'Confirmed reservations' });
+
+      document.getElementById('main-col').innerHTML =
+        panel({ title: 'Requests awaiting your validation', link: 'pending-requests.html', linkLabel: 'Open queue', body: awaiting.error ? error(awaiting.error) : bookingItems([...awaiting.items].sort(sortBy.oldestWaiting), { limit: 8, empty: 'No requests are waiting for you.' }) }) +
+        panel({ title: 'Department booking activity', link: 'all-bookings.html', body: dept.error ? error(dept.error) : bookingItems([...deptList].sort(sortBy.updated), { limit: 8, empty: 'No department activity yet.' }) });
+      document.getElementById('side-col').innerHTML =
+        panel({ title: 'Upcoming department reservations', link: 'calendar.html', linkLabel: 'Calendar', body: bookingItems(upcoming(deptList), { limit: 6, empty: 'No upcoming reservations.' }) }) +
+        panel({ title: 'Recently validated', body: bookingItems([...validated].sort(sortBy.updated), { limit: 4, empty: 'Nothing validated yet.' }) });
     };
   </script>
 </body>

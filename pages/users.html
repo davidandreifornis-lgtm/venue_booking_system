@@ -5,62 +5,32 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Users — Venue Booking</title>
   <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="../assets/css/tokens.css" />
-  <link rel="stylesheet" href="../assets/css/shell.css" />
-  <link rel="stylesheet" href="../assets/css/components.css" />
-  <link rel="stylesheet" href="../assets/css/tokens.css" />
-  <link rel="stylesheet" href="../assets/css/shell.css" />
-  <link rel="stylesheet" href="../assets/css/components.css" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700;9..144,800;9..144,900&family=Inter+Tight:wght@400;500;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../assets/css/tokens.css" />
+  <link rel="stylesheet" href="../assets/css/shell.css" />
+  <link rel="stylesheet" href="../assets/css/components.css" />
   <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          fontFamily: {
-            display: ['Fraunces', 'Georgia', 'serif'],
-            sans: ['"Inter Tight"', 'system-ui', 'sans-serif'],
-          },
-          colors: {
-            paper: '#faf8f5',
-            ink: '#1a1815',
-            muted: '#6b6560',
-            rule: '#e8e4dd',
-            accent: '#3d6b66',
-            'accent-soft': '#e6efee',
-            clay: '#b5623f',
-          },
-          borderRadius: { DEFAULT: '4px', sm: '2px' },
-          boxShadow: {
-            card: '0 1px 0 rgba(0,0,0,0.03), 0 8px 24px -16px rgba(0,0,0,0.14)',
-          },
-        },
-      },
-    };
-  </script>
-  <style>
-    body::before {
-      content: '';
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      z-index: 9999;
-      opacity: 0.03;
-      background-image: url('../assets/noise.svg');
-      background-repeat: repeat;
-    }
-  </style>
+  <script src="../assets/tailwind-config.js"></script>
 </head>
-<body class="bg-paper text-ink font-sans antialiased" data-page-title="Users">
+<body data-page-title="Users">
   <div id="app">
-    <div class="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-      <p class="text-sm text-muted leading-relaxed max-w-2xl">Admins, Reviewing Officers, managers, and employees by department. When adding an employee, choose their department.</p>
-      <button type="button" id="btn-add-user" class="inline-flex items-center justify-center gap-2 rounded px-4 py-2.5 text-sm font-medium text-paper bg-ink hover:bg-ink/90 transition-colors duration-150 shrink-0">Add user</button>
+    <div class="page-head">
+      <div><h1>Users</h1><p>Create and manage accounts, roles, departments and who validates each department's requests.</p></div>
+      <div class="page-actions"><button type="button" id="btn-add-user" class="btn btn-primary">+ Add user</button></div>
     </div>
-    <div id="role-tabs" class="mb-4 flex flex-wrap gap-1 border-b border-rule" role="tablist"></div>
-    <div id="users-table"></div>
+    <div class="panel">
+      <div class="filters">
+        <div class="f grow"><span>Search</span><div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg><input class="form-control" id="u-q" type="search" placeholder="Name or email…" aria-label="Search users" /></div></div>
+        <div class="f"><span>Role</span><select class="form-control" id="u-role-f" aria-label="Role"><option value="">All roles</option><option value="Administrator">Administrator</option><option value="ReviewingOfficer">Reviewing Officer</option><option value="Manager">Manager</option><option value="Employee">Employee</option></select></div>
+        <div class="f"><span>Department</span><select class="form-control" id="u-dept-f" aria-label="Department"><option value="">All departments</option></select></div>
+        <div class="f"><span>Status</span><select class="form-control" id="u-status-f" aria-label="Status"><option value="">All</option><option value="1">Active</option><option value="0">Inactive</option></select></div>
+        <button type="button" class="btn btn-ghost btn-sm" id="u-clear" style="align-self:flex-end">Clear</button>
+      </div>
+      <div id="u-count" class="muted" style="padding:6px 12px;font-size:.78rem;border-bottom:1px solid var(--border)"></div>
+      <div id="users-table"></div>
+    </div>
   </div>
 
   <script type="module">
@@ -73,143 +43,81 @@
 
     let allUsers = [];
     let departments = [];
-    // activeTab: 'admins' | 'managers' | 'dept:<id>' | 'dept:none'
-    let activeTab = 'admins';
+    const F = { q: '', role: '', dept: '', status: '' };
+    let table = null;
+    const ROLE_LABEL = { Administrator: 'Administrator', ReviewingOfficer: 'Reviewing Officer', FinalValidator: 'Reviewing Officer', HR: 'Reviewing Officer', Manager: 'Manager', Employee: 'Employee' };
 
-    function tabClass(on) {
-      return `px-4 py-2 text-sm -mb-px border-b-2 ${on ? 'border-ink text-ink font-medium' : 'border-transparent text-muted hover:text-ink'}`;
+    function filtered() {
+      const q = F.q.trim().toLowerCase();
+      return allUsers.filter((u) =>
+        (!q || `${u.name} ${u.email}`.toLowerCase().includes(q)) &&
+        (!F.role || (ROLE_LABEL[u.role] === ROLE_LABEL[F.role])) &&
+        (!F.dept || String(u.departmentId || '') === F.dept) &&
+        (!F.status || (u.isActive ? '1' : '0') === F.status));
     }
 
-    function renderTabs() {
-      const box = document.getElementById('role-tabs');
-      const adminCount = allUsers.filter((u) => u.role === 'Administrator').length;
-      const fvCount = allUsers.filter((u) => u.role === 'FinalValidator' || u.role === 'ReviewingOfficer').length;
-      const managerCount = allUsers.filter((u) => u.role === 'Manager').length;
-      const employees = allUsers.filter((u) => u.role === 'Employee');
-
-      const parts = [];
-      parts.push(`<button type="button" role="tab" data-tab="admins" class="${tabClass(activeTab === 'admins')}">Admins <span class="ml-1 text-xs text-muted">${adminCount}</span></button>`);
-      parts.push(`<button type="button" role="tab" data-tab="final" class="${tabClass(activeTab === 'final')}">Reviewing Officers <span class="ml-1 text-xs text-muted">${fvCount}</span></button>`);
-      parts.push(`<button type="button" role="tab" data-tab="managers" class="${tabClass(activeTab === 'managers')}">Managers <span class="ml-1 text-xs text-muted">${managerCount}</span></button>`);
-
-      departments.forEach((d) => {
-        const key = `dept:${d.id}`;
-        const n = employees.filter((u) => Number(u.departmentId) === Number(d.id)).length;
-        parts.push(`<button type="button" role="tab" data-tab="${key}" class="${tabClass(activeTab === key)}">${escapeHtml(d.name)} <span class="ml-1 text-xs text-muted">${n}</span></button>`);
-      });
-
-      const noneCount = employees.filter((u) => !u.departmentId).length;
-      if (noneCount > 0 || !departments.length) {
-        parts.push(`<button type="button" role="tab" data-tab="dept:none" class="${tabClass(activeTab === 'dept:none')}">No department <span class="ml-1 text-xs text-muted">${noneCount}</span></button>`);
-      }
-
-      box.innerHTML = parts.join('');
-      box.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
-        activeTab = b.dataset.tab;
-        renderTabs();
-        renderTable();
-      }));
-    }
-
-    function usersForActiveTab() {
-      if (activeTab === 'admins') {
-        return allUsers.filter((u) => u.role === 'Administrator');
-      }
-      if (activeTab === 'final') {
-        return allUsers.filter((u) => u.role === 'FinalValidator' || u.role === 'ReviewingOfficer');
-      }
-      if (activeTab === 'managers') {
-        return allUsers.filter((u) => u.role === 'Manager');
-      }
-      const employees = allUsers.filter((u) => u.role === 'Employee');
-      if (activeTab === 'dept:none') {
-        return employees.filter((u) => !u.departmentId);
-      }
-      if (activeTab.startsWith('dept:')) {
-        const id = Number(activeTab.slice(5));
-        return employees.filter((u) => Number(u.departmentId) === id);
-      }
-      return [];
+    function managerOf(u) {
+      if (u.role !== 'Employee') return null;
+      const d = departments.find((x) => Number(x.id) === Number(u.departmentId));
+      return d?.managerName || null;
     }
 
     function renderTable() {
+      const list = filtered();
+      document.getElementById('u-count').textContent = list.length === allUsers.length ? `${allUsers.length} users` : `${list.length} of ${allUsers.length} users match`;
+      const columns = [
+        { key: 'name', label: 'Name', sortValue: (r) => String(r.name || '').toLowerCase(), render: (r) => `<b style="font-weight:600">${escapeHtml(r.name || '—')}</b>` },
+        { key: 'email', label: 'Email', render: (r) => escapeHtml(r.email || '—') },
+        { key: 'role', label: 'Role', sortValue: (r) => ROLE_LABEL[r.role] || r.role, render: (r) => `<span class="badge badge-plain">${escapeHtml(ROLE_LABEL[r.role] || r.role || '—')}</span>` },
+        { key: 'department', label: 'Department', render: (r) => escapeHtml(r.department || '—') },
+        { key: 'manager', label: 'Assigned manager', sortValue: (r) => managerOf(r) || '', render: (r) => (r.role === 'Employee' ? (managerOf(r) ? escapeHtml(managerOf(r)) : '<span class="muted">None assigned</span>') : '<span class="muted">—</span>') },
+        { key: 'isActive', label: 'Status', sortValue: (r) => (r.isActive ? 1 : 0), render: (r) => (r.isActive ? '<span class="badge badge-approved">Active</span>' : '<span class="badge badge-cancelled">Inactive</span>') },
+        { key: 'actions', label: 'Actions', sortable: false, className: 'nowrap', render: (r) => `
+          <button type="button" class="btn btn-outline btn-sm btn-edit" data-id="${r.id}">Edit</button>
+          <button type="button" class="btn ${r.isActive ? 'btn-outline-danger' : 'btn-secondary'} btn-sm btn-toggle" data-id="${r.id}">${r.isActive ? 'Deactivate' : 'Activate'}</button>
+          <button type="button" class="btn btn-ghost btn-sm btn-remove" data-id="${r.id}" style="color:var(--danger)">Remove</button>` },
+      ];
+      if (!table) {
+        table = dataTable({ container: document.getElementById('users-table'), columns, rows: list, pageSize: 15, initialSort: { key: 'name', dir: 'asc' },
+          empty: { title: 'No users match', hint: 'Change or clear the filters.' } });
+        wireActions();
+      } else table.setRows(list);
+    }
+
+    // Row buttons live inside a paginated table that re-renders, so listen once on the container.
+    function wireActions() {
       const el = document.getElementById('users-table');
-      const list = usersForActiveTab().slice().sort((a, b) =>
-        String(a.name || '').localeCompare(String(b.name || ''))
-      );
-
-      if (!list.length) {
-        el.innerHTML = '<p class="text-sm text-muted py-8 text-center">No users in this group.</p>';
-        return;
-      }
-
-      const showDeptCol = activeTab === 'admins' || activeTab === 'final' || activeTab === 'managers';
-      el.innerHTML = `
-        <div class="table-responsive">
-          <table class="table">
-            <thead><tr>
-              <th>Name</th><th>Email</th>
-              ${showDeptCol ? '<th>Department</th>' : ''}
-              <th>Status</th><th>Actions</th>
-            </tr></thead>
-            <tbody>
-              ${list.map((r) => `
-                <tr>
-                  <td>${escapeHtml(r.name || '—')}</td>
-                  <td>${escapeHtml(r.email || '—')}</td>
-                  ${showDeptCol ? `<td>${escapeHtml(r.department || '—')}</td>` : ''}
-                  <td>${r.isActive ? 'Active' : 'Inactive'}</td>
-                  <td class="whitespace-nowrap">
-                    <button type="button" class="text-accent hover:underline text-sm mr-2 btn-edit" data-id="${r.id}">Edit</button>
-                    <button type="button" class="${r.isActive ? 'text-clay' : 'text-accent'} hover:underline text-sm mr-2 btn-toggle" data-id="${r.id}">${r.isActive ? 'Deactivate' : 'Activate'}</button>
-                    <button type="button" class="text-clay hover:underline text-sm btn-remove" data-id="${r.id}">Remove</button>
-                  </td>
-                </tr>`).join('')}
-            </tbody>
-          </table>
-        </div>`;
-
-      el.querySelectorAll('.btn-edit').forEach((btn) => btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        openEdit(allUsers.find((u) => String(u.id) === btn.dataset.id));
-      }));
-      el.querySelectorAll('.btn-toggle').forEach((btn) => btn.addEventListener('click', async (e) => {
-        e.stopPropagation();
-        const u = allUsers.find((x) => String(x.id) === btn.dataset.id);
-        if (u.isActive && !(await confirm({ title: 'Deactivate user', message: 'This user will no longer be able to sign in. Continue?', confirmLabel: 'Deactivate', danger: true }))) return;
-        try {
-          await updateUser(u.id, { isActive: !u.isActive });
-          toast(u.isActive ? 'User deactivated.' : 'User activated.', 'success');
-          await load();
-        } catch (err) {
-          toast(err.message || 'Action failed.', 'error');
-        }
-      }));
-      el.querySelectorAll('.btn-remove').forEach((btn) => btn.addEventListener('click', async (e) => {
+      el.addEventListener('click', async (e) => {
+        const btn = e.target.closest('button[data-id]');
+        if (!btn) return;
         e.stopPropagation();
         const u = allUsers.find((x) => String(x.id) === btn.dataset.id);
         if (!u) return;
-        if (!(await confirm({
-          title: 'Remove user permanently',
-          message: `Delete ${u.name || u.email}? This cannot be undone. Any bookings they requested will be reassigned to you.`,
-          confirmLabel: 'Remove',
-          danger: true,
-        }))) return;
-        try {
-          await deleteUser(u.id);
-          toast('User removed.', 'success');
-          await load();
-        } catch (err) {
-          toast(err.message || 'Remove failed.', 'error');
+        if (btn.classList.contains('btn-edit')) return openEdit(u);
+        if (btn.classList.contains('btn-toggle')) {
+          if (u.isActive && !(await confirm({ title: 'Deactivate user', message: `${u.name || u.email} will no longer be able to sign in. Continue?`, confirmLabel: 'Deactivate', danger: true }))) return;
+          try {
+            await updateUser(u.id, { isActive: !u.isActive });
+            toast(u.isActive ? 'User deactivated.' : 'User activated.', 'success');
+            await load();
+          } catch (err) { toast(err.message || 'Action failed.', 'error'); }
+          return;
         }
-      }));
+        if (btn.classList.contains('btn-remove')) {
+          if (!(await confirm({ title: 'Remove user permanently', message: `Delete ${u.name || u.email}? This cannot be undone. Any bookings they requested will be reassigned to you.`, confirmLabel: 'Remove', danger: true }))) return;
+          try {
+            await deleteUser(u.id);
+            toast('User removed.', 'success');
+            await load();
+          } catch (err) { toast(err.message || 'Remove failed.', 'error'); }
+        }
+      });
     }
 
     async function load() {
       try {
         const data = await getUsers();
         allUsers = Array.isArray(data) ? data : data?.items || [];
-        renderTabs();
         renderTable();
       } catch (err) {
         toast(err.message || 'Unable to load users.', 'error');
@@ -224,9 +132,7 @@
       if (user?.role) {
         // Normalize legacy FinalValidator / HR display to ReviewingOfficer
         defaultRole = (user.role === 'FinalValidator' || user.role === 'HR') ? 'ReviewingOfficer' : user.role;
-      } else if (activeTab === 'admins') defaultRole = 'Administrator';
-      else if (activeTab === 'final') defaultRole = 'ReviewingOfficer';
-      else if (activeTab === 'managers') defaultRole = 'Manager';
+      } else if (F.role) defaultRole = F.role;
 
       const roleOptions = [
         { value: 'Administrator', label: 'Admin' },
@@ -354,11 +260,6 @@
         if (isNew) await createUser({ ...payload, email: data.email });
         else await updateUser(user.id, payload);
         toast(isNew ? 'User created.' : 'User updated.', 'success');
-        if (payload.role === 'Administrator') activeTab = 'admins';
-        else if (payload.role === 'FinalValidator' || payload.role === 'ReviewingOfficer') activeTab = 'final';
-        else if (payload.role === 'Manager') activeTab = 'managers';
-        else if (payload.departmentId) activeTab = 'dept:' + payload.departmentId;
-        else activeTab = 'dept:none';
         await load();
       } catch (err) {
         toast(err.message || 'Save failed.', 'error');
@@ -371,6 +272,14 @@
         const d = await getDepartments();
         departments = (Array.isArray(d) ? d : d?.items || []).filter((x) => x.isActive !== false);
       } catch { departments = []; }
+      document.getElementById('u-dept-f').insertAdjacentHTML('beforeend', departments.map((d) => `<option value="${d.id}">${escapeHtml(d.name)}</option>`).join(''));
+      const bind = (id, key, ev) => document.getElementById(id).addEventListener(ev, (e) => { F[key] = e.target.value; renderTable(); });
+      bind('u-q', 'q', 'input'); bind('u-role-f', 'role', 'change'); bind('u-dept-f', 'dept', 'change'); bind('u-status-f', 'status', 'change');
+      document.getElementById('u-clear').addEventListener('click', () => {
+        Object.assign(F, { q: '', role: '', dept: '', status: '' });
+        ['u-q', 'u-role-f', 'u-dept-f', 'u-status-f'].forEach((i) => { document.getElementById(i).value = ''; });
+        renderTable();
+      });
       await load();
     };
   </script>

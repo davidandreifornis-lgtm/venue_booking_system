@@ -5,93 +5,77 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Venue Availability — Venue Booking</title>
   <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="../assets/css/tokens.css" />
-  <link rel="stylesheet" href="../assets/css/shell.css" />
-  <link rel="stylesheet" href="../assets/css/components.css" />
-  <link rel="stylesheet" href="../assets/css/tokens.css" />
-  <link rel="stylesheet" href="../assets/css/shell.css" />
-  <link rel="stylesheet" href="../assets/css/components.css" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700;9..144,800;9..144,900&family=Inter+Tight:wght@400;500;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../assets/css/tokens.css" />
+  <link rel="stylesheet" href="../assets/css/shell.css" />
+  <link rel="stylesheet" href="../assets/css/components.css" />
   <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          fontFamily: {
-            display: ['Fraunces', 'Georgia', 'serif'],
-            sans: ['"Inter Tight"', 'system-ui', 'sans-serif'],
-          },
-          colors: {
-            paper: '#faf8f5',
-            ink: '#1a1815',
-            muted: '#6b6560',
-            rule: '#e8e4dd',
-            accent: '#3d6b66',
-            'accent-soft': '#e6efee',
-            clay: '#b5623f',
-          },
-          borderRadius: { DEFAULT: '4px', sm: '2px' },
-          boxShadow: {
-            card: '0 1px 0 rgba(0,0,0,0.03), 0 8px 24px -16px rgba(0,0,0,0.14)',
-          },
-        },
-      },
-    };
-  </script>
-  <style>
-    body::before {
-      content: '';
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      z-index: 9999;
-      opacity: 0.03;
-      background-image: url('../assets/noise.svg');
-      background-repeat: repeat;
-    }
-  </style>
+  <script src="../assets/tailwind-config.js"></script>
 </head>
-<body class="bg-paper text-ink font-sans antialiased" data-page-title="Venue Availability">
+<body data-page-title="Venue Availability">
   <div id="app">
-    <div class="mb-8"><p class="text-sm text-muted leading-relaxed max-w-2xl">Current venue inventory and status.</p></div>
-    <div id="venue-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+    <div class="page-head">
+      <div><h1>Venue availability</h1><p>Every bookable venue with how much of today is still free. Open the calendar for the full schedule.</p></div>
+      <div class="page-actions"><a class="btn btn-primary" href="booking-form.html">+ New booking</a></div>
+    </div>
+    <div id="venue-grid" class="venue-grid"><div class="loading-row" style="grid-column:1/-1"><span class="spinner"></span> Loading venues…</div></div>
   </div>
 
   <script type="module">
     import '../js/app.js';
-    import { getVenues } from '../js/api.js';
-    import { emptyState } from '../components/empty-state.js';
+    import { getVenues, getVenueAvailability } from '../js/api.js';
+    import { freeHoursInRange } from '../components/availability-picker.js';
     import { escapeHtml } from '../js/utils.js';
     import { toast } from '../components/toast.js';
 
+    const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
     window.__pageInit = async function () {
       const el = document.getElementById('venue-grid');
+      let list = [];
       try {
         const data = await getVenues();
-        const list = Array.isArray(data) ? data : data?.items || [];
-        if (!list.length) {
-          el.innerHTML = `<div class="col-span-full">${emptyState({ title: 'No venues available.' })}</div>`;
-          return;
-        }
-        el.innerHTML = list
-          .map(
-            (v) => `
-          <div class="border border-rule rounded-sm p-5 shadow-card">
-            <div class="flex items-start justify-between gap-2">
-              <h3 class="font-display text-lg font-medium tracking-[-0.02em]">${escapeHtml(v.name)}</h3>
-              <span class="text-[11px] uppercase tracking-[0.08em] ${v.status === 'Available' ? 'text-accent' : 'text-muted'}">${escapeHtml(v.status || '—')}</span>
-            </div>
-            <p class="text-sm text-muted mt-2">${escapeHtml(v.location || '')}</p>
-            <p class="text-sm text-muted mt-1">Capacity ${v.capacity ?? '—'}</p>
-          </div>`
-          )
-          .join('');
-      } catch {
-        el.innerHTML = `<div class="col-span-full">${emptyState({ title: 'No venues available.' })}</div>`;
-        toast('Unable to load venues. Backend not connected yet.', 'error');
+        list = (Array.isArray(data) ? data : data?.items || []).filter((v) => v.isActive !== false);
+      } catch (err) {
+        el.innerHTML = `<div class="notice error" style="grid-column:1/-1"><div>Could not load venues: ${escapeHtml(err.message || 'server error')}</div></div>`;
+        toast('Unable to load venues.', 'error');
+        return;
       }
+      if (!list.length) {
+        el.innerHTML = '<div class="empty-state" style="grid-column:1/-1"><h3>No venues yet</h3><p>Venues will appear here once an administrator adds them.</p></div>';
+        return;
+      }
+      const today = iso(new Date());
+      const free = new Map();
+      const draw = () => {
+        el.innerHTML = list.map((v) => {
+          const open = v.status === 'Available';
+          const f = free.get(v.id);
+          const fTag = !open ? '' : f === undefined ? '<span class="tag">Checking today…</span>' : f === null ? '' : f > 0 ? `<span class="tag green">${f} h free today</span>` : '<span class="tag red">Fully booked today</span>';
+          return `
+          <div class="venue-card" style="cursor:default">
+            <div class="vc-top"><div style="min-width:0"><div class="vc-name">${escapeHtml(v.name)}</div>${v.location ? `<div class="vc-loc">${escapeHtml(v.location)}</div>` : ''}</div>
+              <span class="tag ${open ? 'green' : 'red'}">${escapeHtml(v.status || '—')}</span></div>
+            ${v.description ? `<p class="vc-desc">${escapeHtml(v.description)}</p>` : ''}
+            <div class="vc-meta"><span class="tag blue">Capacity ${v.capacity ?? '—'}</span>${fTag}</div>
+            ${(v.facilities || []).length ? `<div class="vc-meta">${v.facilities.map((x) => `<span class="tag">${escapeHtml(x)}</span>`).join('')}</div>` : ''}
+            <div class="toolbar" style="margin-top:4px">
+              <a class="btn btn-outline btn-sm" href="calendar.html?venueId=${v.id}">View schedule</a>
+              ${open ? `<a class="btn btn-primary btn-sm" href="booking-form.html?venueId=${v.id}">Book</a>` : ''}
+            </div>
+          </div>`;
+        }).join('');
+      };
+      draw();
+      await Promise.all(list.filter((v) => v.status === 'Available').map(async (v) => {
+        try {
+          const a = await getVenueAvailability(v.id, today, today);
+          free.set(v.id, freeHoursInRange(a.config, a.days, a.blocks, today, today));
+        } catch (_) { free.set(v.id, null); }
+      }));
+      draw();
     };
   </script>
 </body>

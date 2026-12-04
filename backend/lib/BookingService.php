@@ -98,6 +98,7 @@ class BookingService
             'startTime' => self::fmtTime($r['StartTime']),
             'endTime' => self::fmtTime($r['EndTime']),
             'purpose' => $r['Purpose'],
+            'title' => (isset($r['EventTitle']) && trim((string)$r['EventTitle']) !== '') ? $r['EventTitle'] : null,
             'eventType' => $r['EventType'],
             'attendees' => (int)$r['Attendees'],
             'additionalRequirements' => $r['AdditionalRequirements'],
@@ -118,6 +119,9 @@ class BookingService
             'proposedEndTime' => !empty($r['ProposedEndTime']) ? self::fmtTime($r['ProposedEndTime']) : null,
             'proposalNotes' => $r['ProposalNotes'] ?? null,
             'validatedAt' => self::fmtStamp($r['ValidatedAt'] ?? null),
+            'validatedBy' => $r['ValidatedByName'] ?? null,
+            'decidedBy' => $r['DecidedByName'] ?? null,
+            'decidedAt' => self::fmtStamp($r['DecidedAt'] ?? null),
             'managerValidatedAt' => self::fmtStamp($r['ValidatedAt'] ?? null),
             // When it entered HR's queue: manager validation time, or creation time for requests that skip the manager step.
             'hrQueuedAt' => self::fmtStamp(($r['ReachedHrAt'] ?? null) ?: (($r['ValidatedAt'] ?? null) ?: ($r['CreatedAt'] ?? null))),
@@ -217,12 +221,16 @@ class BookingService
                        v.Name AS VenueName,
                        u.FullName AS RequesterName,
                        d.Name AS DepartmentName,
-                       m.FullName AS ManagerName
+                       m.FullName AS ManagerName,
+                       dc.FullName AS DecidedByName,
+                       vm.FullName AS ValidatedByName
                 FROM dbo.Bookings b
                 INNER JOIN dbo.Venues v ON v.VenueId = b.VenueId
                 INNER JOIN dbo.Users u ON u.UserId = b.RequesterUserId
                 LEFT JOIN dbo.Departments d ON d.DepartmentId = b.DepartmentId
-                LEFT JOIN dbo.Users m ON m.UserId = b.DepartmentManagerId";
+                LEFT JOIN dbo.Users m ON m.UserId = b.DepartmentManagerId
+                LEFT JOIN dbo.Users dc ON dc.UserId = b.DecidedByUserId
+                LEFT JOIN dbo.Users vm ON vm.UserId = b.ValidatedByUserId";
     }
 
     public static function getById(int $id): ?array
@@ -822,6 +830,7 @@ $conflict = self::findConflict(
                 ]);
             }
             $id = (int)$stmt->fetchColumn();
+            self::saveTitle($pdo, $id, $payload['title'] ?? null);
 
             RequirementOptions::attach($pdo, $id, $reqItems);
             $histMsg = 'Submitted';
@@ -1378,6 +1387,9 @@ $conflict = self::findConflict(
             "UPDATE dbo.Bookings SET VenueId = ?, BookingDate = ?, StartTime = ?, EndTime = ?, Purpose = ?, EventType = ?,
                 Attendees = ?, AdditionalRequirements = ?, Status = ?, UpdatedAt = SYSUTCDATETIME(){$extra} WHERE BookingId = ?"
         )->execute(array_merge($params, [$id]));
+        if (array_key_exists('title', $m)) {
+            self::saveTitle($pdo, $id, $m['title']);
+        }
 
         // Audit trail: record what actually changed
         $changes = [];
@@ -2070,23 +2082,65 @@ $conflict = self::findConflict(
 
         $statuses = self::blockingStatuses(Settings::get('overlap_include_pending', '0') === '1');
         $ph = implode(',', array_fill(0, count($statuses), '?'));
-        $stmt = Database::pdo()->prepare(
-            "SELECT BookingDate, StartTime, EndTime, RequesterUserId
+        $pdo = Database::pdo();
+        $titleCol = self::hasColumn($pdo, 'Bookings', 'EventTitle') ? 'EventTitle' : 'NULL';
+        $stmt = $pdo->prepare(
+            "SELECT BookingId, ReferenceCode, Purpose, {$titleCol} AS EventTitle, Status, BookingDate, StartTime, EndTime, RequesterUserId
              FROM dbo.Bookings
              WHERE VenueId = ? AND BookingDate BETWEEN ? AND ? AND Status IN ($ph)
              ORDER BY BookingDate, StartTime"
         );
         $stmt->execute(array_merge([$venueId, $from, $to], $statuses));
+        // Everyone sees that a slot is taken; only the owner and people who can view all bookings see which booking.
+        $seeAll = Permissions::can($user, 'booking.view_all');
         $blocks = [];
         foreach ($stmt->fetchAll() as $r) {
-            $blocks[] = [
+            $mine = (int)$r['RequesterUserId'] === (int)$user['id'];
+            $row = [
                 'date'  => self::fmtDate($r['BookingDate']),
                 'start' => self::fmtTime($r['StartTime']),
                 'end'   => self::fmtTime($r['EndTime']),
-                'mine'  => (int)$r['RequesterUserId'] === (int)$user['id'],
+                'mine'  => $mine,
+                'kind'  => 'booking',
             ];
+            if ($mine || $seeAll) {
+                $row['id'] = (int)$r['BookingId'];
+                $row['ref'] = $r['ReferenceCode'];
+                $row['title'] = trim((string)($r['EventTitle'] ?? '')) !== '' ? $r['EventTitle'] : $r['Purpose'];
+                $row['status'] = $r['Status'];
+            }
+            $blocks[] = $row;
         }
-        return ['config' => $config, 'blocks' => $blocks];
+
+        // Pending requests do not hold a slot, but the requester should know someone else has asked for it.
+        $pending = [];
+        if (Settings::get('overlap_include_pending', '0') !== '1') {
+            $ps = [self::STATUS_PENDING_MANAGER, self::STATUS_PENDING_HR, self::STATUS_MANAGER_VALIDATED];
+            $pph = implode(',', array_fill(0, count($ps), '?'));
+            $pst = $pdo->prepare(
+                "SELECT BookingDate, StartTime, EndTime, RequesterUserId FROM dbo.Bookings
+                 WHERE VenueId = ? AND BookingDate BETWEEN ? AND ? AND Status IN ($pph) ORDER BY BookingDate, StartTime"
+            );
+            $pst->execute(array_merge([$venueId, $from, $to], $ps));
+            foreach ($pst->fetchAll() as $r) {
+                $pending[] = [
+                    'date'  => self::fmtDate($r['BookingDate']),
+                    'start' => self::fmtTime($r['StartTime']),
+                    'end'   => self::fmtTime($r['EndTime']),
+                    'mine'  => (int)$r['RequesterUserId'] === (int)$user['id'],
+                    'kind'  => 'pending',
+                ];
+            }
+        }
+
+        // The venue's own operating hours / closed days / blocked periods (same rules the booking check enforces).
+        $days = [];
+        for ($d = $from; $d <= $to; $d = date('Y-m-d', strtotime($d . ' +1 day'))) {
+            $days[$d] = VenueScheduleService::dayRules($venueId, $d, substr((string)$config['opens'], 0, 5), substr((string)$config['closes'], 0, 5));
+        }
+        $blackouts = VenueScheduleService::blackoutBlocks($venueId, $from, $to);
+
+        return ['config' => $config, 'blocks' => $blocks, 'pending' => $pending, 'days' => $days, 'blackouts' => $blackouts];
     }
 
     private static function normalizeTime(string $t): string
@@ -2182,6 +2236,10 @@ $conflict = self::findConflict(
             'canPropose' => $isDecider && in_array($status, [self::STATUS_PENDING_HR, self::STATUS_MANAGER_VALIDATED, self::STATUS_APPROVED, self::STATUS_RESCHEDULED], true),
             'canOverride' => !$isOwner && Permissions::can($user, 'booking.override')
                 && in_array($status, [self::STATUS_APPROVED, self::STATUS_RESCHEDULED, self::STATUS_PROPOSED], true),
+            // Same rule cancel() enforces: the requester or an Administrator, while the booking is still open.
+            'canCancel' => ($isOwner || ($user['role'] ?? '') === 'Administrator')
+                && !in_array($status, [self::STATUS_CANCELLED, self::STATUS_COMPLETED, self::STATUS_DECLINED, self::STATUS_REJECTED_MANAGER, 'Expired', 'No-Show'], true)
+                && ($b['phase'] ?? null) !== 'done',
             'canRespondReschedule' => $isOwner && $status === self::STATUS_PROPOSED,
             'canRevise' => $isOwner && $status === self::STATUS_REVISION,
             'noIndependentReviewer' => $atFinal && !$deciders,
@@ -2197,6 +2255,17 @@ $conflict = self::findConflict(
         );
         $stmt->execute([$roleCode]);
         return array_map('intval', array_column($stmt->fetchAll(), 'UserId'));
+    }
+
+    /** Save the optional event title (no-op until migration 17 has been applied). */
+    private static function saveTitle(PDO $pdo, int $bookingId, $title): void
+    {
+        $title = trim((string)$title);
+        if ($title === '' || !self::hasColumn($pdo, 'Bookings', 'EventTitle')) {
+            return;
+        }
+        $pdo->prepare('UPDATE dbo.Bookings SET EventTitle = ? WHERE BookingId = ?')
+            ->execute([self::clip($title, 200), $bookingId]);
     }
 
     /** True if dbo.$table has column $col (cached per request). */

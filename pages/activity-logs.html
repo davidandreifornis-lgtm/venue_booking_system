@@ -5,62 +5,23 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Activity Logs — Venue Booking</title>
   <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="../assets/css/tokens.css" />
-  <link rel="stylesheet" href="../assets/css/shell.css" />
-  <link rel="stylesheet" href="../assets/css/components.css" />
-  <link rel="stylesheet" href="../assets/css/tokens.css" />
-  <link rel="stylesheet" href="../assets/css/shell.css" />
-  <link rel="stylesheet" href="../assets/css/components.css" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700;9..144,800;9..144,900&family=Inter+Tight:wght@400;500;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../assets/css/tokens.css" />
+  <link rel="stylesheet" href="../assets/css/shell.css" />
+  <link rel="stylesheet" href="../assets/css/components.css" />
   <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          fontFamily: {
-            display: ['Fraunces', 'Georgia', 'serif'],
-            sans: ['"Inter Tight"', 'system-ui', 'sans-serif'],
-          },
-          colors: {
-            paper: '#faf8f5',
-            ink: '#1a1815',
-            muted: '#6b6560',
-            rule: '#e8e4dd',
-            accent: '#3d6b66',
-            'accent-soft': '#e6efee',
-            clay: '#b5623f',
-          },
-          borderRadius: { DEFAULT: '4px', sm: '2px' },
-          boxShadow: {
-            card: '0 1px 0 rgba(0,0,0,0.03), 0 8px 24px -16px rgba(0,0,0,0.14)',
-          },
-        },
-      },
-    };
-  </script>
-  <style>
-    body::before {
-      content: '';
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      z-index: 9999;
-      opacity: 0.03;
-      background-image: url('../assets/noise.svg');
-      background-repeat: repeat;
-    }
-  </style>
+  <script src="../assets/tailwind-config.js"></script>
 </head>
-<body class="bg-paper text-ink font-sans antialiased" data-page-title="Activity Logs">
+<body data-page-title="Activity Logs">
   <div id="app">
     <div class="flex flex-wrap gap-2 mb-6" id="log-filters">
-      <button type="button" data-cat="" class="filter-chip px-3 py-1 text-xs uppercase tracking-[0.06em] border border-ink bg-ink text-paper rounded-sm">All</button>
-      <button type="button" data-cat="Bookings" class="filter-chip px-3 py-1 text-xs uppercase tracking-[0.06em] border border-rule text-muted rounded-sm hover:border-ink hover:text-ink">Bookings</button>
-      <button type="button" data-cat="Users" class="filter-chip px-3 py-1 text-xs uppercase tracking-[0.06em] border border-rule text-muted rounded-sm hover:border-ink hover:text-ink">Users</button>
-      <button type="button" data-cat="Venues" class="filter-chip px-3 py-1 text-xs uppercase tracking-[0.06em] border border-rule text-muted rounded-sm hover:border-ink hover:text-ink">Venues</button>
-      <button type="button" data-cat="Departments" class="filter-chip px-3 py-1 text-xs uppercase tracking-[0.06em] border border-rule text-muted rounded-sm hover:border-ink hover:text-ink">Departments</button>
+      <button type="button" data-cat="" class="filter-chip px-3 py-1 text-xs uppercase tracking-[0.06em] border border-accent bg-accent text-paper rounded-sm">All</button>
+      <button type="button" data-cat="Bookings" class="filter-chip px-3 py-1 text-xs uppercase tracking-[0.06em] border border-rule text-muted rounded-sm hover:border-accent hover:text-accent">Bookings</button>
+      <button type="button" data-cat="Users" class="filter-chip px-3 py-1 text-xs uppercase tracking-[0.06em] border border-rule text-muted rounded-sm hover:border-accent hover:text-accent">Users</button>
+      <button type="button" data-cat="Venues" class="filter-chip px-3 py-1 text-xs uppercase tracking-[0.06em] border border-rule text-muted rounded-sm hover:border-accent hover:text-accent">Venues</button>
+      <button type="button" data-cat="Departments" class="filter-chip px-3 py-1 text-xs uppercase tracking-[0.06em] border border-rule text-muted rounded-sm hover:border-accent hover:text-accent">Departments</button>
     </div>
     <div id="logs-table"></div>
   </div>
@@ -105,10 +66,10 @@
       document.querySelectorAll('.filter-chip').forEach((btn) => {
         btn.addEventListener('click', () => {
           document.querySelectorAll('.filter-chip').forEach((b) => {
-            b.classList.remove('border-ink', 'bg-ink', 'text-paper');
+            b.classList.remove('border-accent', 'bg-accent', 'text-paper');
             b.classList.add('border-rule', 'text-muted');
           });
-          btn.classList.add('border-ink', 'bg-ink', 'text-paper');
+          btn.classList.add('border-accent', 'bg-accent', 'text-paper');
           btn.classList.remove('border-rule', 'text-muted');
           load(btn.getAttribute('data-cat') || '');
         });

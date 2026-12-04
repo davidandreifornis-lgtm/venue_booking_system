@@ -5,61 +5,28 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Venues — Venue Booking</title>
   <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="../assets/css/tokens.css" />
-  <link rel="stylesheet" href="../assets/css/shell.css" />
-  <link rel="stylesheet" href="../assets/css/components.css" />
-  <link rel="stylesheet" href="../assets/css/tokens.css" />
-  <link rel="stylesheet" href="../assets/css/shell.css" />
-  <link rel="stylesheet" href="../assets/css/components.css" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700;9..144,800;9..144,900&family=Inter+Tight:wght@400;500;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../assets/css/tokens.css" />
+  <link rel="stylesheet" href="../assets/css/shell.css" />
+  <link rel="stylesheet" href="../assets/css/components.css" />
   <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          fontFamily: {
-            display: ['Fraunces', 'Georgia', 'serif'],
-            sans: ['"Inter Tight"', 'system-ui', 'sans-serif'],
-          },
-          colors: {
-            paper: '#faf8f5',
-            ink: '#1a1815',
-            muted: '#6b6560',
-            rule: '#e8e4dd',
-            accent: '#3d6b66',
-            'accent-soft': '#e6efee',
-            clay: '#b5623f',
-          },
-          borderRadius: { DEFAULT: '4px', sm: '2px' },
-          boxShadow: {
-            card: '0 1px 0 rgba(0,0,0,0.03), 0 8px 24px -16px rgba(0,0,0,0.14)',
-          },
-        },
-      },
-    };
-  </script>
-  <style>
-    body::before {
-      content: '';
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      z-index: 9999;
-      opacity: 0.03;
-      background-image: url('../assets/noise.svg');
-      background-repeat: repeat;
-    }
-  </style>
+  <script src="../assets/tailwind-config.js"></script>
 </head>
-<body class="bg-paper text-ink font-sans antialiased" data-page-title="Venues">
+<body data-page-title="Venues">
   <div id="app">
-    <div class="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-      <p class="text-sm text-muted leading-relaxed max-w-2xl">Configure venues and capacity. Equipment and extras are set under Requirement Options.</p>
-      <button type="button" id="btn-add-venue" class="inline-flex items-center justify-center gap-2 rounded px-4 py-2.5 text-sm font-medium text-paper bg-ink hover:bg-ink/90 transition-colors duration-150 shrink-0">Add venue</button>
+    <div class="page-head">
+      <div><h1>Venues</h1><p>Capacity, facilities, status and operating hours. Equipment extras are managed under Requirement Options.</p></div>
+      <div class="page-actions"><button type="button" id="btn-add-venue" class="btn btn-primary">+ Add venue</button></div>
     </div>
-    <div id="venues-table"></div>
+    <div class="panel">
+      <div class="filters">
+        <div class="f grow"><span>Search</span><input class="form-control" id="v-q" type="search" placeholder="Name, location or facility…" aria-label="Search venues" /></div>
+        <div class="f"><span>Status</span><select class="form-control" id="v-status" aria-label="Status"><option value="">All</option><option value="Available">Available</option><option value="Inactive">Inactive</option><option value="Under maintenance">Under maintenance</option></select></div>
+      </div>
+      <div id="venues-table"></div>
+    </div>
   </div>
 
   <script type="module">
@@ -70,82 +37,85 @@
     import { toast } from '../components/toast.js';
     import { escapeHtml } from '../js/utils.js';
 
+    let venues = [];
+    let table = null;
+    const F = { q: '', status: '' };
+
+    // A deactivated venue (IsActive = 0) is shown as Inactive whatever its status text says.
+    const stateOf = (r) => (r.isActive === false ? 'Inactive' : (r.status || 'Available'));
+    const statusBadgeHtml = (r) => {
+      const st = stateOf(r);
+      const cls = st === 'Available' ? 'badge-approved' : st === 'Inactive' ? 'badge-cancelled' : 'badge-pending';
+      return `<span class="badge ${cls}">${escapeHtml(st)}</span>`;
+    };
+
+    function filtered() {
+      const q = F.q.trim().toLowerCase();
+      return venues.filter((v) =>
+        (!F.status || stateOf(v) === F.status) &&
+        (!q || `${v.name} ${v.location || ''} ${(v.facilities || []).join(' ')} ${v.description || ''}`.toLowerCase().includes(q)));
+    }
+
+    const columns = [
+      { key: 'name', label: 'Venue', sortValue: (r) => String(r.name || '').toLowerCase(),
+        render: (r) => `<b style="font-weight:600">${escapeHtml(r.name || '')}</b>${r.description ? `<span class="sub" style="max-width:300px;white-space:normal">${escapeHtml(r.description)}</span>` : ''}` },
+      { key: 'location', label: 'Location', render: (r) => escapeHtml(r.location || '—') },
+      { key: 'capacity', label: 'Capacity', align: 'right' },
+      { key: 'facilities', label: 'Facilities', sortable: false,
+        render: (r) => ((r.facilities || []).length ? (r.facilities || []).map((f) => `<span class="tag" style="margin:0 3px 3px 0">${escapeHtml(f)}</span>`).join('') : '<span class="muted">—</span>') },
+      { key: 'status', label: 'Status', sortValue: (r) => stateOf(r), render: statusBadgeHtml },
+      { key: 'actions', label: 'Actions', sortable: false, className: 'nowrap',
+        render: (r) => {
+          const id = escapeHtml(String(r.id ?? ''));
+          const name = escapeHtml(String(r.name ?? ''));
+          const inactive = stateOf(r) !== 'Available';
+          return `<button type="button" class="btn btn-outline btn-sm btn-edit" data-id="${id}">Edit</button>
+            <button type="button" class="btn btn-outline btn-sm btn-schedule" data-id="${id}" data-name="${name}">Hours</button>
+            <a class="btn btn-outline btn-sm" href="calendar.html?venueId=${id}">Schedule</a>
+            ${inactive
+              ? `<button type="button" class="btn btn-secondary btn-sm btn-activate" data-id="${id}">Activate</button>`
+              : `<button type="button" class="btn btn-ghost btn-sm btn-deact" data-id="${id}" style="color:var(--danger)">Deactivate</button>`}`;
+        } },
+    ];
+
     async function load() {
       const el = document.getElementById('venues-table');
       try {
-        const data = await getVenues();
-        const list = Array.isArray(data) ? data : data?.items || [];
-        dataTable({
-          container: el,
-          columns: [
-            { key: 'name', label: 'Venue Name' },
-            { key: 'location', label: 'Location' },
-            { key: 'capacity', label: 'Capacity' },
-            { key: 'status', label: 'Status', render: (r) => r.status || 'Available' },
-            {
-              key: 'actions',
-              label: 'Actions',
-              sortable: false,
-             render: (r) => {
-  const id = escapeHtml(String(r.id ?? ''));
-  const name = escapeHtml(String(r.name ?? ''));
-
-return [
-    '<button type="button" class="text-accent hover:underline text-sm mr-2 btn-edit" data-id="' + id + '">Edit</button>',
-    '<button type="button" class="text-accent hover:underline text-sm mr-2 btn-schedule" data-id="' + id + '" data-name="' + name + '">Hours</button>',
-    '<button type="button" class="text-clay hover:underline text-sm btn-deact" data-id="' + id + '">Deactivate</button>'
-  ].join('');
-},
-            },
-          ],
-          rows: list,
-          empty: { title: 'No venues have been added yet.' },
-        });
-
-        el.querySelectorAll('.btn-edit').forEach((btn) => {
-          btn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            openEdit(list.find((v) => String(v.id) === btn.dataset.id));
-          });
-        });
-        el.querySelectorAll('.btn-deact').forEach((btn) => {
-          btn.addEventListener('click', async (e) => {
-            e.stopPropagation();
-            const ok = await confirm({
-              title: 'Deactivate venue',
-              message: 'This venue will no longer be available for booking. Continue?',
-              confirmLabel: 'Deactivate',
-              danger: true,
-            });
-            if (!ok) return;
-            try {
-              await deactivateVenue(btn.dataset.id);
-              toast('Venue deactivated. It can no longer be booked.', 'success');
-              await load();
-            } catch (err) {
-              toast(err.message || 'Could not deactivate the venue.', 'error');
-            }
-          });
-        });
-
-        el.querySelectorAll('.btn-schedule').forEach((btn) => {
-          btn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            openSchedule(btn.dataset.id, btn.dataset.name || '');
-          });
-        });
-
-      } catch {
-        dataTable({
-          container: el,
-          columns: [],
-          rows: [],
-          empty: { title: 'No venues have been added yet.' },
-        });
-        toast('Unable to load venues. Backend not connected yet.', 'error');
+        const data = await getVenues({ includeInactive: 1 });
+        venues = Array.isArray(data) ? data : data?.items || [];
+        render();
+      } catch (err) {
+        el.innerHTML = `<div class="notice error" style="margin:12px"><div>Unable to load venues: ${escapeHtml(err.message || 'server error')}</div></div>`;
+        toast('Unable to load venues.', 'error');
       }
     }
 
+    function render() {
+      const el = document.getElementById('venues-table');
+      const rows = filtered();
+      if (!table) {
+        table = dataTable({ container: el, columns, rows, pageSize: 15, initialSort: { key: 'name', dir: 'asc' }, empty: { title: 'No venues found', hint: 'Add a venue to make it bookable.' } });
+        el.addEventListener('click', async (e) => {
+          const btn = e.target.closest('button[data-id]');
+          if (!btn) return;
+          e.stopPropagation();
+          const v = venues.find((x) => String(x.id) === btn.dataset.id);
+          if (btn.classList.contains('btn-edit')) return openEdit(v);
+          if (btn.classList.contains('btn-schedule')) return openSchedule(btn.dataset.id, btn.dataset.name || '');
+          if (btn.classList.contains('btn-activate')) {
+            try { await updateVenue(btn.dataset.id, { status: 'Available' }); toast('Venue activated. It can be booked again.', 'success'); await load(); }
+            catch (err) { toast(err.message || 'Could not activate the venue.', 'error'); }
+            return;
+          }
+          if (btn.classList.contains('btn-deact')) {
+            const ok = await confirm({ title: 'Deactivate venue', message: `${v?.name || 'This venue'} will no longer be available for booking. Existing approved bookings are not changed. Continue?`, confirmLabel: 'Deactivate', danger: true });
+            if (!ok) return;
+            try { await deactivateVenue(btn.dataset.id); toast('Venue deactivated. It can no longer be booked.', 'success'); await load(); }
+            catch (err) { toast(err.message || 'Could not deactivate the venue.', 'error'); }
+          }
+        });
+      } else table.setRows(rows);
+    }
 
     async function openSchedule(venueId, venueName) {
       let hours = [];
@@ -255,14 +225,17 @@ return [
               <input name="capacity" type="number" min="1" value="${escapeHtml(String(venue?.capacity ?? ''))}" class="w-full border border-rule rounded-sm px-3 py-2 text-sm" />
             </div>
             <div>
+              <label class="block text-[11px] uppercase tracking-[0.08em] text-muted mb-1">Facilities / equipment (comma separated)</label>
+              <input name="equipment" value="${escapeHtml(venue?.equipment || '')}" placeholder="Projector, Whiteboard, Video conferencing" class="w-full border border-rule rounded-sm px-3 py-2 text-sm" />
+            </div>
+            <div>
               <label class="block text-[11px] uppercase tracking-[0.08em] text-muted mb-1">Description</label>
               <textarea name="description" rows="2" class="w-full border border-rule rounded-sm px-3 py-2 text-sm">${escapeHtml(venue?.description || '')}</textarea>
             </div>
             <div>
               <label class="block text-[11px] uppercase tracking-[0.08em] text-muted mb-1">Status</label>
               <select name="status" class="w-full border border-rule rounded-sm px-3 py-2 text-sm">
-                <option ${venue?.status !== 'Inactive' ? 'selected' : ''}>Available</option>
-                <option ${venue?.status === 'Inactive' ? 'selected' : ''}>Inactive</option>
+                ${['Available', 'Under maintenance'].map((st) => `<option ${(venue?.status || 'Available') === st ? 'selected' : ''}>${st}</option>`).join('')}
               </select>
             </div>
           </div>
@@ -281,6 +254,8 @@ return [
 
     window.__pageInit = async function () {
       document.getElementById('btn-add-venue').addEventListener('click', () => openEdit(null));
+      document.getElementById('v-q').addEventListener('input', (e) => { F.q = e.target.value; if (table) render(); });
+      document.getElementById('v-status').addEventListener('change', (e) => { F.status = e.target.value; if (table) render(); });
       await load();
     };
   </script>

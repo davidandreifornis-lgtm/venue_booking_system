@@ -5,40 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Reports — Venue Booking</title>
   <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="../assets/css/tokens.css" />
   <link rel="stylesheet" href="../assets/css/shell.css" />
   <link rel="stylesheet" href="../assets/css/components.css" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700&family=Inter+Tight:wght@400;500;700&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          fontFamily: { display: ['Fraunces', 'Georgia', 'serif'], sans: ['"Inter Tight"', 'system-ui', 'sans-serif'] },
-          colors: { paper: '#faf8f5', ink: '#1a1815', muted: '#6b6560', rule: '#e8e4dd', accent: '#3d6b66', clay: '#b5623f' },
-        },
-      },
-    };
-  </script>
-  <style>
-    .report-table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
-    .report-table th, .report-table td { padding: 0.5rem 0.75rem; text-align: left; border-bottom: 1px solid #e8e4dd; }
-    .report-table th { font-size: 0.6875rem; text-transform: uppercase; letter-spacing: 0.08em; color: #6b6560; font-weight: 500; background: #f3f1ed; }
-    .report-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
-    .report-table tr:last-child td { border-bottom: none; }
-    .chart-wrap { position: relative; height: 220px; width: 100%; }
-    .section-desc { font-size: 0.8125rem; color: #6b6560; margin: 0 0 0.75rem; line-height: 1.45; max-width: 42rem; }
-  </style>
+  <script src="../assets/tailwind-config.js"></script>
 </head>
-<body class="bg-paper text-ink font-sans antialiased" data-page-title="Reports">
+<body data-page-title="Reports">
   <div id="app">
     <div class="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
       <p class="text-sm text-muted max-w-2xl leading-relaxed">Venue utilisation, approval performance, and demand patterns. Export a PDF for offline sharing.</p>
       <div class="flex flex-wrap gap-2">
-        <button type="button" id="btn-pdf" class="px-4 py-2 text-sm bg-ink text-paper rounded-sm">Export PDF</button>
+        <button type="button" id="btn-pdf" class="px-4 py-2 text-sm bg-accent text-paper rounded-sm">Export PDF</button>
         <a id="ical" class="px-4 py-2 text-sm border border-rule rounded-sm hover:bg-rule/30" href="#">Download iCal</a>
       </div>
     </div>

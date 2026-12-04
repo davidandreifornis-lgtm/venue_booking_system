@@ -4,7 +4,7 @@
  */
 
 import { loadSession, isAuthed, role } from './auth.js';
-import { renderSidebar, openDrawer, closeDrawer } from '../components/sidebar.js';
+import { renderSidebar, closeDrawer, applyStoredCollapse } from '../components/sidebar.js';
 import { renderHeader } from '../components/header.js';
 import { showFlash } from '../components/toast.js';
 
@@ -86,6 +86,7 @@ function injectShell() {
   // Replace #app with shell pieces on body
   app.replaceWith(backdrop, sidebar, main);
 
+  applyStoredCollapse();
   renderSidebar(sidebar);
   renderHeader(topbar);
 
@@ -98,8 +99,6 @@ function redirectToDashboard(r) {
     Employee: 'employee-dashboard.html',
     Manager: 'manager-dashboard.html',
     ReviewingOfficer: 'reviewing-officer-dashboard.html',
-    HR: 'reviewing-officer-dashboard.html', // legacy
-    FinalValidator: 'reviewing-officer-dashboard.html', // legacy
     Administrator: 'admin-dashboard.html',
   };
   window.location.href = map[r] || 'login.html';

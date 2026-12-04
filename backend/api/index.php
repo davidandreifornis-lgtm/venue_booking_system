@@ -296,16 +296,18 @@ function route(string $method, string $path, array $body): void
         $pdo = Database::pdo();
         try {
             $stmt = $pdo->prepare(
-                "INSERT INTO dbo.Venues (Name, Location, Capacity, Status)
-                 OUTPUT INSERTED.VenueId VALUES (?, ?, ?, ?)"
+                "INSERT INTO dbo.Venues (Name, Location, Capacity, Equipment, Status)
+                 OUTPUT INSERTED.VenueId VALUES (?, ?, ?, ?, ?)"
             );
             $stmt->execute([
                 $name,
                 $body['location'] ?? null,
                 $cap,
+                isset($body['equipment']) && trim((string)$body['equipment']) !== '' ? trim((string)$body['equipment']) : null,
                 $body['status'] ?? 'Available',
             ]);
             $id = (int)$stmt->fetchColumn();
+            saveVenueDescription($pdo, $id, $body['description'] ?? null);
             ActivityLog::write($user['id'], $user['email'], 'venue.create', 'venue', (string)$id, null);
             Response::json(getVenue($id), 201);
         } catch (PDOException $e) {
@@ -334,15 +336,24 @@ function route(string $method, string $path, array $body): void
         $pdo = Database::pdo();
         $pdo->prepare(
             "UPDATE dbo.Venues SET Name = COALESCE(?, Name), Location = COALESCE(?, Location),
-                Capacity = COALESCE(?, Capacity),
+                Capacity = COALESCE(?, Capacity), Equipment = CASE WHEN ? = 1 THEN ? ELSE Equipment END,
                 Status = COALESCE(?, Status), UpdatedAt = SYSUTCDATETIME() WHERE VenueId = ?"
         )->execute([
             isset($body['name']) ? trim($body['name']) : null,
             $body['location'] ?? null,
             isset($body['capacity']) ? (int)$body['capacity'] : null,
+            array_key_exists('equipment', $body) ? 1 : 0,
+            isset($body['equipment']) && trim((string)$body['equipment']) !== '' ? trim((string)$body['equipment']) : null,
             $body['status'] ?? null,
             $id,
         ]);
+        if (array_key_exists('description', $body)) {
+            saveVenueDescription($pdo, $id, $body['description']);
+        }
+        // Marking a venue Available again re-activates it (deactivation had switched it off).
+        if (($body['status'] ?? null) === 'Available') {
+            $pdo->prepare('UPDATE dbo.Venues SET IsActive = 1 WHERE VenueId = ?')->execute([$id]);
+        }
         ActivityLog::write($user['id'], $user['email'], 'venue.update', 'venue', (string)$id, $body);
         Response::json(getVenue($id));
     }
@@ -1197,9 +1208,28 @@ function mapVenue(array $r): array
         'name' => $r['Name'],
         'location' => $r['Location'],
         'capacity' => (int)$r['Capacity'],
+        'description' => isset($r['Description']) && trim((string)$r['Description']) !== '' ? $r['Description'] : null,
+        'equipment' => isset($r['Equipment']) && trim((string)$r['Equipment']) !== '' ? $r['Equipment'] : null,
+        'facilities' => array_values(array_filter(array_map('trim', explode(',', (string)($r['Equipment'] ?? ''))), 'strlen')),
         'status' => $r['Status'],
         'isActive' => (bool)$r['IsActive'],
     ];
+}
+
+/** Optional venue description (no-op until migration 17 has been applied). */
+function saveVenueDescription(PDO $pdo, int $id, $description): void
+{
+    try {
+        $chk = $pdo->query("SELECT COL_LENGTH(N'dbo.Venues', N'Description') AS c")->fetch();
+        if (!$chk || $chk['c'] === null) {
+            return;
+        }
+        $text = trim((string)$description);
+        $pdo->prepare('UPDATE dbo.Venues SET Description = ? WHERE VenueId = ?')
+            ->execute([$text === '' ? null : mb_substr($text, 0, 500), $id]);
+    } catch (Throwable $e) {
+        // description is optional; never fail a venue save because of it
+    }
 }
 
 function getVenue(int $id): ?array

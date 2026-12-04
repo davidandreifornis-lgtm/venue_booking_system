@@ -5,104 +5,116 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Notifications — Venue Booking</title>
   <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="../assets/css/tokens.css" />
-  <link rel="stylesheet" href="../assets/css/shell.css" />
-  <link rel="stylesheet" href="../assets/css/components.css" />
-  <link rel="stylesheet" href="../assets/css/tokens.css" />
-  <link rel="stylesheet" href="../assets/css/shell.css" />
-  <link rel="stylesheet" href="../assets/css/components.css" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700;9..144,800;9..144,900&family=Inter+Tight:wght@400;500;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../assets/css/tokens.css" />
+  <link rel="stylesheet" href="../assets/css/shell.css" />
+  <link rel="stylesheet" href="../assets/css/components.css" />
   <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          fontFamily: {
-            display: ['Fraunces', 'Georgia', 'serif'],
-            sans: ['"Inter Tight"', 'system-ui', 'sans-serif'],
-          },
-          colors: {
-            paper: '#faf8f5',
-            ink: '#1a1815',
-            muted: '#6b6560',
-            rule: '#e8e4dd',
-            accent: '#3d6b66',
-            'accent-soft': '#e6efee',
-            clay: '#b5623f',
-          },
-          borderRadius: { DEFAULT: '4px', sm: '2px' },
-          boxShadow: {
-            card: '0 1px 0 rgba(0,0,0,0.03), 0 8px 24px -16px rgba(0,0,0,0.14)',
-          },
-        },
-      },
-    };
-  </script>
-  <style>
-    body::before {
-      content: '';
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      z-index: 9999;
-      opacity: 0.03;
-      background-image: url('../assets/noise.svg');
-      background-repeat: repeat;
-    }
-  </style>
+  <script src="../assets/tailwind-config.js"></script>
 </head>
-<body class="bg-paper text-ink font-sans antialiased" data-page-title="Notifications">
+<body data-page-title="Notifications">
   <div id="app">
-    <div class="mb-8"><p class="text-sm text-muted leading-relaxed max-w-2xl">System and booking notifications.</p></div>
-    <div id="notifications-list"></div>
+    <div class="page-head">
+      <div><h1>Notifications</h1><p>Updates about your bookings and the requests waiting for you.</p></div>
+      <div class="page-actions"><button type="button" class="btn btn-outline" id="mark-all">Mark all as read</button></div>
+    </div>
+    <div class="panel">
+      <div class="filters">
+        <div class="chips" role="group" aria-label="Filter notifications">
+          <button type="button" class="chip is-active" data-f="all">All <span class="n" id="n-all"></span></button>
+          <button type="button" class="chip" data-f="unread">Unread <span class="n" id="n-unread"></span></button>
+        </div>
+      </div>
+      <div id="notifications-list"><div class="loading-row"><span class="spinner"></span> Loading…</div></div>
+    </div>
   </div>
 
   <script type="module">
     import '../js/app.js';
     import { getNotifications, markNotificationRead } from '../js/api.js';
-    import { emptyState } from '../components/empty-state.js';
     import { formatDateTime, escapeHtml } from '../js/utils.js';
     import { toast } from '../components/toast.js';
+
+    let items = [];
+    let filter = 'all';
+
+    function safeLink(l) {
+      // Notification links are relative page links like booking-details.html?id=5; never allow other schemes.
+      return /^[a-z0-9-]+\.html(\?[A-Za-z0-9=&_.%-]*)?$/i.test(String(l || '')) ? l : '';
+    }
+
+    function render() {
+      const el = document.getElementById('notifications-list');
+      const unread = items.filter((n) => !n.isRead).length;
+      document.getElementById('n-all').textContent = items.length;
+      document.getElementById('n-unread').textContent = unread;
+      document.getElementById('mark-all').disabled = unread === 0;
+      const list = filter === 'unread' ? items.filter((n) => !n.isRead) : items;
+      if (!list.length) {
+        el.innerHTML = `<div class="empty-state"><h3>${filter === 'unread' ? 'You are all caught up' : 'No notifications yet'}</h3><p>${filter === 'unread' ? 'There are no unread notifications.' : 'Updates about your bookings will appear here.'}</p></div>`;
+        return;
+      }
+      el.innerHTML = list.map((n) => {
+        const link = safeLink(n.link);
+        return `
+        <div class="notif ${n.isRead ? 'read' : 'unread'}" data-id="${n.id}" ${link ? `data-link="${escapeHtml(link)}"` : ''} role="${link ? 'link' : 'listitem'}" ${link ? 'tabindex="0"' : ''}>
+          <span class="nd" aria-hidden="true"></span>
+          <div style="flex:1;min-width:0">
+            <div style="font-weight:${n.isRead ? 500 : 700};font-size:.88rem">${escapeHtml(n.title || 'Notification')}${n.isRead ? '' : '<span class="sr-only"> (unread)</span>'}</div>
+            ${n.body ? `<div class="muted" style="font-size:.82rem;margin-top:2px">${escapeHtml(n.body)}</div>` : ''}
+            <div class="muted" style="font-size:.72rem;margin-top:3px">${escapeHtml(formatDateTime(n.createdAt))}</div>
+          </div>
+          ${n.isRead ? '' : `<button type="button" class="btn btn-ghost btn-sm btn-read" data-id="${n.id}">Mark read</button>`}
+        </div>`;
+      }).join('');
+
+      el.querySelectorAll('.btn-read').forEach((btn) => btn.addEventListener('click', (e) => { e.stopPropagation(); markRead(Number(btn.dataset.id)); }));
+      el.querySelectorAll('.notif[data-link]').forEach((row) => {
+        const go = async () => { await markRead(Number(row.dataset.id), true); window.location.href = row.dataset.link; };
+        row.addEventListener('click', go);
+        row.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+      });
+    }
+
+    async function markRead(id, silent = false) {
+      const n = items.find((x) => x.id === id);
+      if (!n || n.isRead) return;
+      try {
+        await markNotificationRead(id);
+        n.isRead = true;
+        const dot = document.getElementById('header-bell-count');
+        const left = items.filter((x) => !x.isRead).length;
+        if (dot) { dot.textContent = left > 99 ? '99+' : String(left); dot.classList.toggle('hidden', left === 0); }
+        if (!silent) render();
+      } catch (err) {
+        if (!silent) toast(err.message || 'Could not mark it as read.', 'error');
+      }
+    }
 
     window.__pageInit = async function () {
       const el = document.getElementById('notifications-list');
       try {
         const data = await getNotifications();
-        const list = Array.isArray(data) ? data : data?.items || [];
-        if (!list.length) {
-          el.innerHTML = emptyState({ title: 'No notifications.' });
-          return;
-        }
-        el.innerHTML = list
-          .map(
-            (n) => `
-          <div class="flex items-start gap-3 border-b border-rule py-4 ${n.read ? 'opacity-60' : ''}" data-id="${escapeHtml(n.id)}">
-            <div class="mt-1.5 w-2 h-2 rounded-full shrink-0 ${n.read ? 'bg-rule' : 'bg-accent'}"></div>
-            <div class="flex-1 min-w-0">
-              <p class="text-sm font-medium text-ink">${escapeHtml(n.title || n.message || 'Notification')}</p>
-              <p class="text-xs text-muted mt-0.5">${formatDateTime(n.createdAt || n.timestamp)}</p>
-              ${n.link ? `<a href="${escapeHtml(n.link)}" class="text-xs text-accent hover:underline mt-1 inline-block">View</a>` : ''}
-            </div>
-            ${!n.read ? `<button type="button" class="text-xs text-muted hover:text-ink btn-read" data-id="${escapeHtml(n.id)}">Mark read</button>` : ''}
-          </div>`
-          )
-          .join('');
-
-        el.querySelectorAll('.btn-read').forEach((btn) => {
-          btn.addEventListener('click', async () => {
-            try {
-              await markNotificationRead(btn.dataset.id);
-            } catch {
-              toast('Backend not connected yet. Request not sent.', 'error');
-            }
-          });
-        });
-      } catch {
-        el.innerHTML = emptyState({ title: 'No notifications.' });
-        toast('Unable to load notifications. Backend not connected yet.', 'error');
+        items = Array.isArray(data) ? data : data?.items || [];
+        render();
+      } catch (err) {
+        el.innerHTML = `<div class="notice error" style="margin:12px"><div>Could not load notifications: ${escapeHtml(err.message || 'server error')}</div></div>`;
+        toast('Unable to load notifications.', 'error');
+        return;
       }
+      document.querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click', () => {
+        filter = b.dataset.f;
+        document.querySelectorAll('[data-f]').forEach((x) => x.classList.toggle('is-active', x === b));
+        render();
+      }));
+      document.getElementById('mark-all').addEventListener('click', async () => {
+        const unread = items.filter((n) => !n.isRead);
+        await Promise.all(unread.map((n) => markRead(n.id, true)));
+        render();
+        toast('All notifications marked as read.', 'success');
+      });
     };
   </script>
 </body>

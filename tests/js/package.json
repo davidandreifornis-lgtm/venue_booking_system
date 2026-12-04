@@ -1,0 +1,12 @@
+{
+  "name": "vbs-ui-tests",
+  "private": true,
+  "type": "module",
+  "description": "Front-end checks. `node check-imports.mjs`, `node availability.test.mjs`, `node progress.test.mjs` need nothing installed. The smoke test needs: npm install",
+  "scripts": {
+    "check": "node check-imports.mjs",
+    "unit": "node availability.test.mjs && node progress.test.mjs",
+    "smoke": "node smoke/run.mjs"
+  },
+  "devDependencies": { "esbuild": "^0.25.0", "jsdom": "^26.0.0" }
+}

@@ -181,6 +181,73 @@ class VenueScheduleService
         return null;
     }
 
+    /**
+     * The bookable window for one day, mirroring validateSlot(): the global operating hours, narrowed by the
+     * venue's own hours for that weekday, or closed. Used to draw the availability picker.
+     */
+    public static function dayRules(int $venueId, string $date, string $globalOpen, string $globalClose): array
+    {
+        $out = ['open' => $globalOpen, 'close' => $globalClose, 'closed' => false, 'reason' => null];
+        if (Settings::get('venue_hours_enabled') !== '1') {
+            return $out;
+        }
+        $pdo = Database::pdo();
+        if (!self::tableExists($pdo, 'VenueOperatingHours')) {
+            return $out;
+        }
+        $stmt = $pdo->prepare('SELECT OpenTime, CloseTime, IsClosed FROM dbo.VenueOperatingHours WHERE VenueId = ? AND DayOfWeek = ?');
+        $stmt->execute([$venueId, (int)date('w', strtotime($date))]);
+        $h = $stmt->fetch();
+        if (!$h) {
+            return $out;
+        }
+        if ((int)$h['IsClosed']) {
+            $out['closed'] = true;
+            $out['reason'] = 'This venue is closed on this day of the week.';
+            return $out;
+        }
+        $out['open'] = max($globalOpen, substr((string)$h['OpenTime'], 0, 5));
+        $out['close'] = min($globalClose, substr((string)$h['CloseTime'], 0, 5));
+        if ($out['open'] >= $out['close']) {
+            $out['closed'] = true;
+            $out['reason'] = 'This venue has no bookable hours on this day.';
+        }
+        return $out;
+    }
+
+    /** Blocked periods split per calendar day: [{date,start,end,reason}]. Empty unless venue hours are enabled. */
+    public static function blackoutBlocks(int $venueId, string $from, string $to): array
+    {
+        if (Settings::get('venue_hours_enabled') !== '1') {
+            return [];
+        }
+        $out = [];
+        foreach (self::listBlackouts($venueId, $from . ' 00:00', $to . ' 23:59') as $b) {
+            $s = strtotime((string)$b['startAt']);
+            $e = strtotime((string)$b['endAt']);
+            if (!$s || !$e || $e <= $s) {
+                continue;
+            }
+            for ($day = strtotime(date('Y-m-d', $s)); $day < $e; $day = strtotime('+1 day', $day)) {
+                $d = date('Y-m-d', $day);
+                if ($d < $from || $d > $to) {
+                    continue;
+                }
+                $nextDay = strtotime('+1 day', $day);
+                $startTs = max($s, $day);
+                $endTs = min($e, $nextDay);
+                $out[] = [
+                    'date' => $d,
+                    'start' => date('H:i', $startTs),
+                    'end' => $endTs >= $nextDay ? '24:00' : date('H:i', $endTs),
+                    'reason' => $b['reason'] ?: 'Unavailable',
+                    'kind' => 'blackout',
+                ];
+            }
+        }
+        return $out;
+    }
+
     private static function globalHoursAsWeek(): array
     {
         $open = Settings::get('operating_hours_start') ?: '08:00';

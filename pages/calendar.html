@@ -5,214 +5,301 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Calendar — Venue Booking</title>
   <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="../assets/css/tokens.css" />
-  <link rel="stylesheet" href="../assets/css/shell.css" />
-  <link rel="stylesheet" href="../assets/css/components.css" />
-  <link rel="stylesheet" href="../assets/css/tokens.css" />
-  <link rel="stylesheet" href="../assets/css/shell.css" />
-  <link rel="stylesheet" href="../assets/css/components.css" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700;9..144,800;9..144,900&family=Inter+Tight:wght@400;500;700&display=swap" rel="stylesheet" />
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          fontFamily: {
-            display: ['Fraunces', 'Georgia', 'serif'],
-            sans: ['"Inter Tight"', 'system-ui', 'sans-serif'],
-          },
-          colors: {
-            paper: '#faf8f5',
-            ink: '#1a1815',
-            muted: '#6b6560',
-            rule: '#e8e4dd',
-            accent: '#3d6b66',
-            'accent-soft': '#e6efee',
-            clay: '#b5623f',
-          },
-          borderRadius: { DEFAULT: '4px', sm: '2px' },
-          boxShadow: {
-            card: '0 1px 0 rgba(0,0,0,0.03), 0 8px 24px -16px rgba(0,0,0,0.14)',
-          },
-        },
-      },
-    };
-  </script>
-  <style>
-    body::before {
-      content: '';
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      z-index: 9999;
-      opacity: 0.03;
-      background-image: url('../assets/noise.svg');
-      background-repeat: repeat;
-    }
-  </style>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../assets/css/tokens.css" />
+  <link rel="stylesheet" href="../assets/css/shell.css" />
+  <link rel="stylesheet" href="../assets/css/components.css" />
 </head>
-<body class="bg-paper text-ink font-sans antialiased" data-page-title="Calendar">
+<body data-page-title="Calendar">
   <div id="app">
-    <!-- Filters -->
-    <div class="flex flex-wrap items-end gap-3 mb-6 pb-5 border-b border-rule">
-      <div>
-        <label class="block text-[11px] uppercase tracking-[0.08em] text-muted mb-1">Venue</label>
-        <select id="filter-venue" class="border border-rule rounded-sm px-2 py-1.5 text-sm bg-paper min-w-[140px]">
-        </select>
+    <div class="cal-bar">
+      <div class="seg" role="group" aria-label="Calendar view">
+        <button type="button" data-view="month" class="is-active">Month</button>
+        <button type="button" data-view="week">Week</button>
+        <button type="button" data-view="day">Day</button>
       </div>
-      <div>
-        <label class="block text-[11px] uppercase tracking-[0.08em] text-muted mb-1">Department</label>
-        <select id="filter-dept" class="border border-rule rounded-sm px-2 py-1.5 text-sm bg-paper min-w-[140px]">
-          <option value="">All departments</option>
-        </select>
-      </div>
-      <div>
-        <label class="block text-[11px] uppercase tracking-[0.08em] text-muted mb-1">Status</label>
-        <select id="filter-status" class="border border-rule rounded-sm px-2 py-1.5 text-sm bg-paper min-w-[140px]">
-          <option value="">All active</option>
-          <option>Approved</option>
-          <option>Rescheduled</option>
-          <option>Pending Manager Validation</option>
-          <option>Manager Validated</option>
-          <option>Pending HR Decision</option>
-          <option value="Completed">Done</option>
-        </select>
-      </div>
-      <div class="flex items-center gap-2 ml-auto">
-        <button type="button" id="prev-week" class="p-1.5 border border-rule rounded-sm text-muted hover:text-ink" aria-label="Previous week">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>
-        </button>
-        <span id="week-label" class="text-sm font-medium min-w-[140px] text-center"></span>
-        <button type="button" id="next-week" class="p-1.5 border border-rule rounded-sm text-muted hover:text-ink" aria-label="Next week">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18l6-6-6-6"/></svg>
-        </button>
+      <button type="button" class="btn btn-outline btn-sm" id="cal-prev" aria-label="Previous">‹</button>
+      <button type="button" class="btn btn-outline btn-sm" id="cal-today">Today</button>
+      <button type="button" class="btn btn-outline btn-sm" id="cal-next" aria-label="Next">›</button>
+      <span class="cal-title" id="cal-title" aria-live="polite"></span>
+      <a class="btn btn-primary btn-sm" id="book-btn" href="booking-form.html" style="margin-left:auto">+ Book this venue</a>
+    </div>
+
+    <div class="panel" style="margin-bottom:10px">
+      <div class="filters" style="border:0">
+        <div class="f"><span>Venue</span><select class="form-control" id="f-venue" aria-label="Venue"></select></div>
+        <div class="f hidden" id="f-dept-wrap"><span>Department</span><select class="form-control" id="f-dept" aria-label="Department"><option value="">All departments</option></select></div>
+        <div class="f"><span>Status</span>
+          <select class="form-control" id="f-status" aria-label="Status">
+            <option value="">All active</option><option>Approved</option><option>Rescheduled</option>
+            <option value="Pending Manager Validation">Pending Manager</option><option value="Pending HR Decision">Pending Review</option><option>Completed</option>
+          </select></div>
+        <div class="f grow"><span>Search event</span><input class="form-control" id="f-q" type="search" placeholder="Event name, reference or requester…" aria-label="Search events" /></div>
       </div>
     </div>
 
-    <!-- Legend -->
-    <div class="flex flex-wrap gap-4 mb-4 text-xs text-muted">
-      <span class="inline-flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-accent"></span> Approved</span>
-      <span class="inline-flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-clay"></span> Rescheduled</span>
-      <span class="inline-flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-[#0d6efd]"></span> In progress</span>
-      <span class="inline-flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-ink/25"></span> Done</span>
-      <span class="inline-flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm border border-dashed border-rule"></span> Pending</span>
+    <div class="cal-legend" aria-label="Legend">
+      <span><i class="l-approved"></i>Approved</span>
+      <span><i class="l-pending"></i>Pending</span>
+      <span><i class="l-resched"></i>Rescheduled / in progress</span>
+      <span><i class="l-done"></i>Completed</span>
+      <span><i class="l-closed"></i>Closed / outside hours</span>
+      <span><i class="l-block"></i>Blocked</span>
     </div>
-
-    <div id="calendar-desktop" class="hidden lg:block"></div>
-    <div id="calendar-mobile" class="lg:hidden"></div>
+    <div id="cal-info" class="muted" style="font-size:.8rem;margin-bottom:8px"></div>
+    <div id="cal-root"><div class="loading-row"><span class="spinner"></span> Loading calendar…</div></div>
   </div>
 
   <script type="module">
     import '../js/app.js';
-    import { getBookings, getVenues, getDepartments } from '../js/api.js';
-    import { renderWeekGrid, renderDayList, startOfWeek } from '../js/calendar.js';
+    import { getBookings, getVenues, getDepartments, getVenueAvailability } from '../js/api.js';
+    import { role } from '../js/auth.js';
     import { openModal } from '../components/modal.js';
-    import { formatDate, formatTime, escapeHtml } from '../js/utils.js';
-    import { statusBadge } from '../components/status-badge.js';
+    import { bookingPhase, statusBadge } from '../components/status-badge.js';
     import { toast } from '../components/toast.js';
+    import { escapeHtml, formatDate, formatTime, parseQuery } from '../js/utils.js';
 
-    let weekStart = startOfWeek(new Date());
-    let events = [];
+    const pad = (n) => String(n).padStart(2, '0');
+    const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const parse = (s) => new Date(Number(s.slice(0, 4)), Number(s.slice(5, 7)) - 1, Number(s.slice(8, 10)));
+    const mins = (t) => { const [h, m] = String(t).split(':'); return Number(h) * 60 + Number(m || 0); };
+    const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+    const startOfWeek = (d) => addDays(new Date(d.getFullYear(), d.getMonth(), d.getDate()), -d.getDay());
+    const PX = 48; // pixels per hour in the time grid
 
-    function updateLabel() {
-      const end = new Date(weekStart);
-      end.setDate(end.getDate() + 6);
-      document.getElementById('week-label').textContent =
-        `${formatDate(weekStart, { month: 'short', day: 'numeric' })} – ${formatDate(end, { month: 'short', day: 'numeric', year: 'numeric' })}`;
+    const S = { view: 'month', cursor: new Date(), venues: [], events: [], avail: null, loading: false };
+    const $ = (id) => document.getElementById(id);
+
+    const evClass = (b) => {
+      const phase = bookingPhase(b);
+      if (phase === 'done' || b.status === 'Completed') return 'st-done';
+      if (phase === 'live') return 'st-live';
+      if (b.status === 'Rescheduled') return 'st-resched';
+      if (b.status === 'Approved') return 'st-approved';
+      return 'st-pending';
+    };
+    const evTitle = (b) => b.title || b.purpose || b.ref || 'Booking';
+
+    function range() {
+      const c = S.cursor;
+      if (S.view === 'month') {
+        const first = new Date(c.getFullYear(), c.getMonth(), 1);
+        const from = startOfWeek(first);
+        return { from, to: addDays(from, 41) };
+      }
+      if (S.view === 'week') { const from = startOfWeek(c); return { from, to: addDays(from, 6) }; }
+      return { from: new Date(c.getFullYear(), c.getMonth(), c.getDate()), to: new Date(c.getFullYear(), c.getMonth(), c.getDate()) };
     }
 
-    function onEventClick(ev) {
-      openModal({
-        title: ev.purpose || 'Booking',
-        bodyHtml: `
-          <dl class="space-y-3 text-sm">
-            <div><dt class="text-[11px] uppercase tracking-[0.08em] text-muted">Venue</dt><dd class="mt-0.5">${escapeHtml(ev.venueName || ev.venue || '—')}</dd></div>
-            <div><dt class="text-[11px] uppercase tracking-[0.08em] text-muted">Date</dt><dd class="mt-0.5">${formatDate(ev.date)}</dd></div>
-            <div><dt class="text-[11px] uppercase tracking-[0.08em] text-muted">Time</dt><dd class="mt-0.5">${formatTime(ev.startTime)} – ${formatTime(ev.endTime)}</dd></div>
-            <div><dt class="text-[11px] uppercase tracking-[0.08em] text-muted">Status</dt><dd class="mt-0.5">${statusBadge(ev)}</dd></div>
-            <div><dt class="text-[11px] uppercase tracking-[0.08em] text-muted">Requester</dt><dd class="mt-0.5">${escapeHtml(ev.requesterName || ev.requester || '—')}</dd></div>
-          </dl>
-          <p class="mt-4"><a href="booking-details.html?id=${encodeURIComponent(ev.id)}" class="text-sm text-accent hover:underline">View full details</a></p>
-        `,
-        footerHtml: `<button type="button" data-modal-close class="px-3 py-1.5 text-sm border border-rule rounded-sm">Close</button>`,
+    function title() {
+      const c = S.cursor;
+      if (S.view === 'month') return c.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+      if (S.view === 'day') return c.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+      const { from, to } = range();
+      return `${from.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} – ${to.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}`;
+    }
+
+    const venueId = () => $('f-venue').value;
+    const dayRule = (date) => S.avail?.days?.[date] || null;
+    const blackoutsOn = (date) => (S.avail?.blackouts || []).filter((b) => b.date === date);
+    const matches = (b) => {
+      const q = $('f-q').value.trim().toLowerCase();
+      return !q || [b.title, b.purpose, b.ref, b.requesterName, b.department].join(' ').toLowerCase().includes(q);
+    };
+    const eventsOn = (date) => S.events.filter((b) => b.date === date && matches(b)).sort((a, b) => a.startTime.localeCompare(b.startTime));
+
+    // ---------------------------------------------------------------- views
+    function renderMonth() {
+      const { from } = range();
+      const month = S.cursor.getMonth();
+      const today = iso(new Date());
+      const dow = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => `<div class="cal-dow">${d}</div>`).join('');
+      let cells = '';
+      for (let i = 0; i < 42; i++) {
+        const d = addDays(from, i); const key = iso(d);
+        const evs = eventsOn(key);
+        const rule = dayRule(key);
+        const closed = !!rule?.closed;
+        const show = evs.slice(0, 3).map((b) => `<button type="button" class="cal-ev ${evClass(b)}" data-id="${b.id}" title="${escapeHtml(evTitle(b))} · ${escapeHtml(formatTime(b.startTime))}–${escapeHtml(formatTime(b.endTime))} · ${escapeHtml(b.status)}">${escapeHtml(formatTime(b.startTime))} ${escapeHtml(evTitle(b))}</button>`).join('');
+        cells += `<div class="cal-cell ${d.getMonth() !== month ? 'is-out' : ''} ${key === today ? 'is-today' : ''} ${closed ? 'is-closed' : ''}" data-day="${key}" role="gridcell" aria-label="${escapeHtml(d.toDateString())}${evs.length ? `, ${evs.length} booking${evs.length > 1 ? 's' : ''}` : ''}${closed ? ', closed' : ''}">
+          <span class="cal-num">${d.getDate()}</span>${closed ? '<span class="closed-tag">Closed</span>' : ''}
+          ${show}${evs.length > 3 ? `<div class="cal-more">+${evs.length - 3} more</div>` : ''}
+          ${evs.length ? `<div class="dotrow">${evs.slice(0, 6).map(() => '<i></i>').join('')}</div>` : ''}
+        </div>`;
+      }
+      $('cal-root').innerHTML = `<div class="cal-month" role="grid">${dow}${cells}</div>`;
+      $('cal-root').querySelectorAll('.cal-ev').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); openEvent(b.getAttribute('data-id')); }));
+      $('cal-root').querySelectorAll('.cal-cell').forEach((c) => c.addEventListener('click', () => { S.cursor = parse(c.getAttribute('data-day')); setView('day'); }));
+    }
+
+    function layout(evs) {
+      // side-by-side columns for overlapping bookings (e.g. several pending requests for the same time)
+      const out = []; let group = []; let groupEnd = -1;
+      const flush = () => { const n = Math.max(1, ...group.map((g) => g.col + 1)); group.forEach((g) => out.push({ ...g, n })); group = []; };
+      evs.forEach((b) => {
+        const s = mins(b.startTime); const e = mins(b.endTime);
+        if (s >= groupEnd) { flush(); groupEnd = -1; }
+        const used = new Set(group.filter((g) => g.e > s).map((g) => g.col));
+        let col = 0; while (used.has(col)) col++;
+        group.push({ b, s, e, col });
+        groupEnd = Math.max(groupEnd, e);
       });
-      document.querySelector('[data-modal-close]')?.addEventListener('click', () => {
-        document.querySelector('[data-modal-backdrop]')?.click();
-      });
+      flush();
+      return out;
+    }
+
+    function renderGrid(days) {
+      const cfg = S.avail?.config;
+      const open = mins(cfg?.opens || '07:00');
+      const close = mins(cfg?.closes || '19:00');
+      const g0 = Math.floor(Math.max(0, Math.min(open, ...S.events.map((b) => mins(b.startTime)), 24 * 60)) / 60) * 60;
+      const g1 = Math.ceil(Math.min(24 * 60, Math.max(close, ...S.events.map((b) => mins(b.endTime)), 0)) / 60) * 60;
+      const hours = Math.max(1, (g1 - g0) / 60);
+      const H = hours * PX;
+      const y = (m) => ((m - g0) / 60) * PX;
+      const today = iso(new Date());
+      const nowM = new Date().getHours() * 60 + new Date().getMinutes();
+      const head = `<div></div>${days.map((d) => `<div class="${iso(d) === today ? 'today' : ''}">${d.toLocaleDateString(undefined, { weekday: 'short' })} ${d.getDate()}</div>`).join('')}`;
+      const times = `<div>${Array.from({ length: hours }, (_, i) => `<div class="tgrid-time">${escapeHtml(formatTime(`${pad(Math.floor((g0 + i * 60) / 60))}:00`))}</div>`).join('')}</div>`;
+      const cols = days.map((d) => {
+        const key = iso(d);
+        const rule = dayRule(key);
+        const off = [];
+        if (rule?.closed) off.push(`<div class="tgrid-off" style="top:0;height:${H}px"><span>${escapeHtml(rule.reason || 'Closed')}</span></div>`);
+        else {
+          const o = mins(rule?.open || cfg?.opens || '00:00'); const c = mins(rule?.close || cfg?.closes || '24:00');
+          if (o > g0) off.push(`<div class="tgrid-off" style="top:0;height:${y(o)}px"></div>`);
+          if (c < g1) off.push(`<div class="tgrid-off" style="top:${y(c)}px;height:${H - y(c)}px"></div>`);
+        }
+        blackoutsOn(key).forEach((b) => { off.push(`<div class="tgrid-off is-block" style="top:${y(Math.max(g0, mins(b.start)))}px;height:${Math.max(0, y(Math.min(g1, mins(b.end))) - y(Math.max(g0, mins(b.start))))}px"><span>${escapeHtml(b.reason || 'Blocked')}</span></div>`); });
+        const evs = layout(eventsOn(key)).map(({ b, s, e, col, n }) => `
+          <button type="button" class="tgrid-ev ${evClass(b)}" data-id="${b.id}" style="top:${y(s)}px;height:${Math.max(18, y(e) - y(s) - 1)}px;left:calc(${(col / n) * 100}% + 2px);right:auto;width:calc(${100 / n}% - 4px)" title="${escapeHtml(evTitle(b))} · ${escapeHtml(formatTime(b.startTime))}–${escapeHtml(formatTime(b.endTime))} · ${escapeHtml(b.status)}">
+            <b>${escapeHtml(evTitle(b))}</b>${escapeHtml(formatTime(b.startTime))} – ${escapeHtml(formatTime(b.endTime))}</button>`).join('');
+        const now = key === today && nowM >= g0 && nowM <= g1 ? `<div class="tgrid-now" style="top:${y(nowM)}px"></div>` : '';
+        const bookable = !rule?.closed && key >= today;
+        return `<div class="tgrid-col ${bookable ? 'can-book' : ''}" data-day="${key}" style="height:${H}px" ${bookable ? 'title="Click an empty time to start a booking"' : ''}>${off.join('')}${evs}${now}</div>`;
+      }).join('');
+      $('cal-root').innerHTML = `<div class="tgrid" style="grid-template-columns:56px repeat(${days.length},minmax(${days.length > 1 ? 96 : 200}px,1fr))"><div class="tgrid-head">${head}</div>${times}${cols}</div>`;
+      $('cal-root').querySelectorAll('.tgrid-ev').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); openEvent(b.getAttribute('data-id')); }));
+      $('cal-root').querySelectorAll('.tgrid-col.can-book').forEach((c) => c.addEventListener('click', (e) => {
+        if (e.target.closest('.tgrid-ev')) return;
+        const m = g0 + Math.floor(((e.clientY - c.getBoundingClientRect().top) / PX) * 2) * 30;
+        const q = new URLSearchParams({ venueId: venueId(), date: c.getAttribute('data-day'), start: `${pad(Math.floor(m / 60))}:${pad(m % 60)}` });
+        window.location.href = `booking-form.html?${q}`;
+      }));
+    }
+
+    function renderDayAgenda() {
+      const key = iso(S.cursor);
+      const evs = eventsOn(key);
+      const rule = dayRule(key);
+      const host = document.createElement('div');
+      host.className = 'panel';
+      host.style.marginTop = '12px';
+      host.innerHTML = `<div class="panel-head"><h2>Bookings on ${escapeHtml(formatDate(key))}</h2><span class="sub">${rule?.closed ? escapeHtml(rule.reason || 'Closed') : rule ? `Open ${escapeHtml(formatTime(rule.open))} – ${escapeHtml(formatTime(rule.close))}` : ''}</span></div>` +
+        (evs.length ? `<ul class="list-plain">${evs.map((b) => `<li><a href="booking-details.html?id=${encodeURIComponent(b.id)}"><div class="main"><b>${escapeHtml(evTitle(b))}</b><small>${escapeHtml(formatTime(b.startTime))} – ${escapeHtml(formatTime(b.endTime))} · ${escapeHtml(b.requesterName || '—')}${b.ref ? ' · ' + escapeHtml(b.ref) : ''}</small></div><div>${statusBadge(b)}</div></a></li>`).join('')}</ul>`
+          : '<div class="empty-state" style="padding:20px"><p style="margin:0">No bookings on this day. Click an empty time in the grid to start one.</p></div>');
+      $('cal-root').appendChild(host);
     }
 
     function render() {
-      updateLabel();
-      const desktop = document.getElementById('calendar-desktop');
-      const mobile = document.getElementById('calendar-mobile');
-      renderWeekGrid(desktop, { events, weekStart, onEventClick });
-      renderDayList(mobile, { events, onEventClick });
+      $('cal-title').textContent = title();
+      $('cal-info').textContent = '';
+      if (!venueId()) { $('cal-root').innerHTML = '<div class="empty-state"><h3>No venue selected</h3><p>Choose a venue to see its schedule.</p></div>'; return; }
+      if (S.view === 'month') renderMonth();
+      else if (S.view === 'week') renderGrid(Array.from({ length: 7 }, (_, i) => addDays(range().from, i)));
+      else { renderGrid([range().from]); renderDayAgenda(); }
+      const v = S.venues.find((x) => String(x.id) === String(venueId()));
+      const shown = S.events.filter(matches).length;
+      $('cal-info').textContent = `${v?.name || ''}${v?.capacity ? ` · capacity ${v.capacity}` : ''} · ${shown} booking${shown === 1 ? '' : 's'} in view${S.avail?.config ? ` · operating hours ${formatTime(S.avail.config.opens)} – ${formatTime(S.avail.config.closes)}` : ''}`;
+      const q = new URLSearchParams({ venueId: venueId(), ...(S.view === 'day' ? { date: iso(S.cursor) } : {}) });
+      $('book-btn').href = `booking-form.html?${q}`;
     }
 
-    async function loadEvents() {
-      const venueId = document.getElementById('filter-venue').value;
-      const dept = document.getElementById('filter-dept').value;
-      const status = document.getElementById('filter-status').value;
+    function openEvent(id) {
+      const ev = S.events.find((b) => String(b.id) === String(id));
+      if (!ev) return;
+      const row = (k, v) => `<div><div class="k">${k}</div><div class="v">${v || '<span class="muted">—</span>'}</div></div>`;
+      openModal({
+        title: evTitle(ev),
+        bodyHtml: `<div class="kv-2">${row('Reference', escapeHtml(ev.ref))}${row('Status', statusBadge(ev))}${row('Venue', escapeHtml(ev.venueName))}
+          ${row('Date', escapeHtml(formatDate(ev.date)))}${row('Time', `${escapeHtml(formatTime(ev.startTime))} – ${escapeHtml(formatTime(ev.endTime))}`)}${row('Requester', escapeHtml(ev.requesterName))}
+          ${row('Department', escapeHtml(ev.department))}${row('Attendees', escapeHtml(String(ev.attendees ?? '')))}</div>`,
+        footerHtml: `<a class="btn btn-primary" href="booking-details.html?id=${encodeURIComponent(ev.id)}">Open booking</a>`,
+      });
+    }
+
+    // ---------------------------------------------------------------- data
+    let seq = 0;
+    async function loadData() {
+      if (!venueId()) { render(); return; }
+      const mine = ++seq;
+      S.loading = true;
+      $('cal-root').style.opacity = '.6';
+      const { from, to } = range();
+      const params = { view: 'calendar', venueId: venueId(), from: iso(from), to: iso(to) };
+      if ($('f-dept').value) params.department = $('f-dept').value;
+      if ($('f-status').value) params.status = $('f-status').value;
       try {
-        if (!venueId) { events = []; render(); return; }
-        const params = { view: 'calendar', venueId };
-        if (dept) params.department = dept;
-        if (status) params.status = status;
-        const data = await getBookings(params);
-        events = Array.isArray(data) ? data : data?.items || [];
-      } catch {
-        events = [];
-        toast('Unable to load calendar. Backend not connected yet.', 'error');
+        const [data, av] = await Promise.all([
+          getBookings(params),
+          getVenueAvailability(venueId(), iso(from), iso(to)).catch(() => null), // closed days / blocked periods; the calendar still works without it
+        ]);
+        if (mine !== seq) return;
+        S.events = Array.isArray(data) ? data : data?.items || [];
+        S.avail = av;
+      } catch (err) {
+        if (mine !== seq) return;
+        S.events = []; S.avail = null;
+        toast(`Unable to load the calendar: ${err.message || 'server error'}`, 'error');
       }
+      $('cal-root').style.opacity = '';
+      S.loading = false;
       render();
     }
 
+    function setView(v) {
+      S.view = v;
+      document.querySelectorAll('[data-view]').forEach((b) => b.classList.toggle('is-active', b.getAttribute('data-view') === v));
+      loadData();
+    }
+    function step(dir) {
+      const c = S.cursor;
+      S.cursor = S.view === 'month' ? new Date(c.getFullYear(), c.getMonth() + dir, 1) : addDays(c, dir * (S.view === 'week' ? 7 : 1));
+      loadData();
+    }
+
     window.__pageInit = async function () {
+      const q = parseQuery();
+      if (q.date) S.cursor = parse(q.date);
       try {
-        const venues = await getVenues();
-        const vlist = Array.isArray(venues) ? venues : venues?.items || [];
-        const vs = document.getElementById('filter-venue');
-        vlist.forEach((v) => {
-          const o = document.createElement('option');
-          o.value = v.id;
-          o.textContent = v.name;
-          vs.appendChild(o);
-        });
-        // The calendar always shows ONE venue, so every venue keeps its own schedule.
-        if (vlist.length) vs.value = vlist[0].id;
-      } catch {}
-
-      try {
-        const depts = await getDepartments();
-        const dlist = Array.isArray(depts) ? depts : depts?.items || [];
-        const ds = document.getElementById('filter-dept');
-        dlist.forEach((d) => {
-          const o = document.createElement('option');
-          o.value = d.name || d.id;
-          o.textContent = d.name;
-          ds.appendChild(o);
-        });
-      } catch {}
-
-      document.getElementById('prev-week').addEventListener('click', () => {
-        weekStart.setDate(weekStart.getDate() - 7);
-        weekStart = new Date(weekStart);
-        render();
+        const data = await getVenues();
+        S.venues = (Array.isArray(data) ? data : data?.items || []).filter((v) => v.isActive !== false);
+        $('f-venue').innerHTML = S.venues.map((v) => `<option value="${v.id}">${escapeHtml(v.name)}${v.status !== 'Available' ? ` (${escapeHtml(v.status)})` : ''}</option>`).join('');
+        if (q.venueId && S.venues.some((v) => String(v.id) === String(q.venueId))) $('f-venue').value = q.venueId;
+      } catch (err) { toast('Unable to load venues.', 'error'); }
+      if (['Administrator', 'ReviewingOfficer'].includes(role())) {
+        try {
+          const d = await getDepartments();
+          const list = Array.isArray(d) ? d : d?.items || [];
+          $('f-dept').insertAdjacentHTML('beforeend', list.map((x) => `<option value="${escapeHtml(x.name)}">${escapeHtml(x.name)}</option>`).join(''));
+          $('f-dept-wrap').classList.remove('hidden');
+        } catch (_) { /* optional filter */ }
+      }
+      if (q.view && ['month', 'week', 'day'].includes(q.view)) S.view = q.view;
+      document.querySelectorAll('[data-view]').forEach((b) => {
+        b.classList.toggle('is-active', b.getAttribute('data-view') === S.view);
+        b.addEventListener('click', () => setView(b.getAttribute('data-view')));
       });
-      document.getElementById('next-week').addEventListener('click', () => {
-        weekStart.setDate(weekStart.getDate() + 7);
-        weekStart = new Date(weekStart);
-        render();
-      });
-
-      ['filter-venue', 'filter-dept', 'filter-status'].forEach((id) => {
-        document.getElementById(id).addEventListener('change', loadEvents);
-      });
-
-      await loadEvents();
-      setInterval(render, 60000);
+      $('cal-prev').addEventListener('click', () => step(-1));
+      $('cal-next').addEventListener('click', () => step(1));
+      $('cal-today').addEventListener('click', () => { S.cursor = new Date(); loadData(); });
+      ['f-venue', 'f-dept', 'f-status'].forEach((id) => $(id).addEventListener('change', loadData));
+      $('f-q').addEventListener('input', () => render());
+      await loadData();
+      setInterval(() => { if (S.view !== 'month') render(); }, 60000); // keeps the "now" line current
     };
   </script>
 </body>

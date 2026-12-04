@@ -5,55 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Settings — Venue Booking</title>
   <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="../assets/css/tokens.css" />
-  <link rel="stylesheet" href="../assets/css/shell.css" />
-  <link rel="stylesheet" href="../assets/css/components.css" />
-  <link rel="stylesheet" href="../assets/css/tokens.css" />
-  <link rel="stylesheet" href="../assets/css/shell.css" />
-  <link rel="stylesheet" href="../assets/css/components.css" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700;9..144,800;9..144,900&family=Inter+Tight:wght@400;500;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../assets/css/tokens.css" />
+  <link rel="stylesheet" href="../assets/css/shell.css" />
+  <link rel="stylesheet" href="../assets/css/components.css" />
   <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          fontFamily: {
-            display: ['Fraunces', 'Georgia', 'serif'],
-            sans: ['"Inter Tight"', 'system-ui', 'sans-serif'],
-          },
-          colors: {
-            paper: '#faf8f5',
-            ink: '#1a1815',
-            muted: '#6b6560',
-            rule: '#e8e4dd',
-            accent: '#3d6b66',
-            'accent-soft': '#e6efee',
-            clay: '#b5623f',
-          },
-          borderRadius: { DEFAULT: '4px', sm: '2px' },
-          boxShadow: {
-            card: '0 1px 0 rgba(0,0,0,0.03), 0 8px 24px -16px rgba(0,0,0,0.14)',
-          },
-        },
-      },
-    };
-  </script>
-  <style>
-    body::before {
-      content: '';
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      z-index: 9999;
-      opacity: 0.03;
-      background-image: url('../assets/noise.svg');
-      background-repeat: repeat;
-    }
-  </style>
+  <script src="../assets/tailwind-config.js"></script>
 </head>
-<body class="bg-paper text-ink font-sans antialiased" data-page-title="Settings">
+<body data-page-title="Settings">
   <div id="app">
     <div class="max-w-2xl">
       <section class="mb-10">
@@ -183,7 +144,7 @@
           </div>
           <p id="rules-error" class="sm:col-span-2 text-xs text-clay hidden"></p>
           <div class="sm:col-span-2">
-            <button type="submit" id="rules-save" class="inline-flex items-center justify-center rounded px-4 py-2.5 text-sm font-medium text-paper bg-ink hover:bg-ink/90 transition-colors duration-150 disabled:opacity-50">Save rules</button>
+            <button type="submit" id="rules-save" class="inline-flex items-center justify-center rounded px-4 py-2.5 text-sm font-medium text-paper bg-accent hover:bg-brand-800 transition-colors duration-150 disabled:opacity-50">Save rules</button>
           </div>
         </form>
       </section>
@@ -191,7 +152,7 @@
       <section id="sla-jobs" class="mb-10 hidden">
         <h2 class="font-display text-xl font-medium tracking-[-0.02em] mb-1">Maintenance jobs</h2>
         <p class="text-sm text-muted mb-4">Escalate overdue manager validations, send stage reminders, expire stale proposals, and mark past approved bookings completed. Prefer a scheduled task every 15 minutes; you can also run them here.</p>
-        <button type="button" id="btn-run-sla" class="inline-flex items-center justify-center rounded px-4 py-2.5 text-sm font-medium text-paper bg-ink hover:bg-ink/90">Run SLA jobs now</button>
+        <button type="button" id="btn-run-sla" class="inline-flex items-center justify-center rounded px-4 py-2.5 text-sm font-medium text-paper bg-accent hover:bg-brand-800">Run SLA jobs now</button>
         <p id="sla-result" class="mt-2 text-xs text-muted"></p>
       </section>
 

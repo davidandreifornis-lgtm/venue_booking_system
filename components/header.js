@@ -1,55 +1,86 @@
 /**
- * Top bar: page title, mobile menu, notifications, user dropdown only.
- * User is NOT duplicated in the sidebar.
+ * Top bar: sidebar toggle, page title, notifications (with unread count) and the user menu.
  */
 
 import { session, role, logout } from '../js/auth.js';
-import { openDrawer } from './sidebar.js';
+import { openDrawer, toggleCollapse } from './sidebar.js';
 import { escapeHtml } from '../js/utils.js';
+import { icon } from '../js/ui.js';
+import { getNotifications } from '../js/api.js';
+
+const ROLE_LABEL = {
+  Administrator: 'Administrator',
+  ReviewingOfficer: 'Reviewing Officer',
+  Manager: 'Manager',
+  Employee: 'Employee',
+};
+
+function initials(name) {
+  const parts = String(name || '?').trim().split(/\s+/).filter(Boolean);
+  return ((parts[0]?.[0] || '?') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
+}
 
 export function renderHeader(container) {
   const title = document.body.dataset.pageTitle || 'Dashboard';
   const user = session();
   const r = role() || '';
+  const roleText = ROLE_LABEL[r] || r;
+  const canSettings = r === 'Administrator';
 
   container.innerHTML = `
-    <div class="d-flex align-items-center gap-2" style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
-      <button type="button" class="topbar-menu-btn" id="header-menu" aria-label="Open menu">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h18M3 6h18M3 18h18"/></svg>
-      </button>
+    <div class="topbar-left">
+      <button type="button" class="icon-btn topbar-menu-btn" id="header-menu" aria-label="Open menu">${icon('menu', 20)}</button>
+      <button type="button" class="icon-btn sidebar-toggle" id="header-collapse" aria-label="Collapse or expand the sidebar" title="Collapse / expand sidebar">${icon('panel', 18)}</button>
       <h1 class="topbar-title">${escapeHtml(title)}</h1>
     </div>
     <div class="topbar-right">
-      <span class="topbar-meta">${escapeHtml(r)}</span>
-      <div class="topbar-divider"></div>
-      <a href="notifications.html" class="btn btn-ghost btn-sm" aria-label="Notifications" title="Notifications">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>
+      <a href="notifications.html" class="icon-btn" aria-label="Notifications" title="Notifications" id="header-bell">
+        ${icon('bell', 18)}
+        <span class="dot hidden" id="header-bell-count"></span>
       </a>
+      <div class="topbar-divider"></div>
       <div class="user-dropdown-wrap">
-        <button type="button" class="user-btn" id="user-menu-btn">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 12a5 5 0 100-10 5 5 0 000 10zm0 2c-5 0-9 2.5-9 5.5V22h18v-2.5c0-3-4-5.5-9-5.5z"/></svg>
-          ${escapeHtml(user?.name || user?.email || 'User')}
+        <button type="button" class="user-btn" id="user-menu-btn" aria-haspopup="menu" aria-expanded="false">
+          <span class="avatar">${escapeHtml(initials(user?.name))}</span>
+          <span class="who"><b>${escapeHtml(user?.name || user?.email || 'User')}</b><small>${escapeHtml(roleText)}</small></span>
         </button>
-        <div class="user-menu" id="user-menu">
+        <div class="user-menu" id="user-menu" role="menu">
           <div class="user-menu-header">
             <strong>${escapeHtml(user?.name || '—')}</strong>
-            <span>${escapeHtml(user?.email || '')} · ${escapeHtml(r)}</span>
+            <span>${escapeHtml(user?.email || '')}<br>${escapeHtml(roleText)}${user?.department ? ' · ' + escapeHtml(user.department) : ''}</span>
           </div>
-          <a href="settings.html">Settings</a>
-          <button type="button" id="header-logout">Sign out</button>
+          ${canSettings ? `<a href="settings.html" role="menuitem">${icon('settings', 16)} Settings</a>` : ''}
+          <button type="button" id="header-logout" role="menuitem">${icon('logout', 16)} Sign out</button>
         </div>
       </div>
-    </div>
-  `;
+    </div>`;
 
   container.querySelector('#header-menu')?.addEventListener('click', openDrawer);
+  container.querySelector('#header-collapse')?.addEventListener('click', toggleCollapse);
   container.querySelector('#header-logout')?.addEventListener('click', () => logout());
 
   const btn = container.querySelector('#user-menu-btn');
   const menu = container.querySelector('#user-menu');
   btn?.addEventListener('click', (e) => {
     e.stopPropagation();
-    menu?.classList.toggle('is-open');
+    const open = menu?.classList.toggle('is-open');
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
   });
-  document.addEventListener('click', () => menu?.classList.remove('is-open'));
+  document.addEventListener('click', () => { menu?.classList.remove('is-open'); btn?.setAttribute('aria-expanded', 'false'); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') menu?.classList.remove('is-open'); });
+
+  loadUnread(container);
+}
+
+async function loadUnread(container) {
+  const el = container.querySelector('#header-bell-count');
+  if (!el) return;
+  try {
+    const data = await getNotifications({ unread: '1' });
+    const n = (Array.isArray(data) ? data : data?.items || []).length;
+    if (n > 0) {
+      el.textContent = n > 99 ? '99+' : String(n);
+      el.classList.remove('hidden');
+    }
+  } catch (_) { /* the bell still works as a link */ }
 }

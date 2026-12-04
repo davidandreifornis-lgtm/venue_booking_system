@@ -14,6 +14,18 @@ const MAP = {
   'No-Show': 'badge badge-declined',
 };
 
+/** Friendly labels. The stored status values never change; only what people read does. */
+const LABEL = {
+  'Pending Manager Validation': 'Pending Manager',
+  'Manager Validated': 'Pending Review',
+  'Pending HR Decision': 'Pending Review',
+  'Reschedule Proposed': 'Reschedule Proposed',
+};
+
+export function statusLabel(status) {
+  return LABEL[status] || status || '—';
+}
+
 const parse = (d, t) => {
   const [h, m] = String(t || '').split(':');
   const dt = new Date(String(d).slice(0, 10) + 'T00:00:00');
@@ -44,11 +56,11 @@ export function statusBadge(arg) {
   if (phase === 'live') return '<span class="badge badge-live"><span class="live-dot"></span>In progress</span>';
   if (phase === 'done') return '<span class="badge badge-done">Done</span>';
   const cls = MAP[status] || 'badge badge-pending';
-  return `<span class="${cls}">${escape(status || '—')}</span>`;
+  return `<span class="${cls}" title="${escape(status || '')}">${escape(statusLabel(status))}</span>`;
 }
 export function getStatusBadge(arg) {
   return statusBadge(arg);
 }
 function escape(s) {
-  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }

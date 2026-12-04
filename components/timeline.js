@@ -1,199 +1,139 @@
 /**
- * Booking request vertical timeline + full status history audit trail.
+ * Approval progress (compact stepper) and booking history (audit trail).
+ *
+ * approvalSteps() is pure so it can be unit-tested: it turns a booking + its status history into the steps
+ * a person needs to see: who has acted, where the request is now, and what is still to come.
  */
 
 import { formatDateTime, escapeHtml } from '../js/utils.js';
 
+const MANAGER_STAGE = 'Pending Manager Validation';
+const FINAL_STAGE = ['Pending HR Decision', 'Manager Validated'];
+
+const sortedHistory = (b) => [...(Array.isArray(b.statusHistory) ? b.statusHistory : [])]
+  .sort((x, y) => String(x.changedAt || '').localeCompare(String(y.changedAt || '')) || (x.historyId || 0) - (y.historyId || 0));
+const actorOf = (h) => (h ? (h.isSystem ? 'System' : h.changedByName || h.changedByEmail || null) : null);
+
 /**
- * Build timeline from a booking record.
- * Prefer booking.statusHistory (server audit log) when present.
+ * @returns {{key:string,name:string,state:'done'|'current'|'pending'|'rejected'|'skipped',actor?:string,at?:string,note?:string,meta?:string}[]}
  */
-export function timeline(booking) {
-  if (!booking) return '';
+export function approvalSteps(booking) {
+  const hist = sortedHistory(booking);
+  const status = booking.status;
+  const first = hist[0];
+  const wentThroughManager = hist.some((h) => h.toStatus === MANAGER_STAGE) || status === MANAGER_STAGE;
+  const escalated = !wentThroughManager && /no active department manager|no manager/i.test(`${first?.reason || ''} ${booking.bypassReason || ''}`);
+  const showManager = wentThroughManager || escalated;
 
-  const history = Array.isArray(booking.statusHistory) ? booking.statusHistory : [];
-  if (history.length) {
-    return renderFromHistory(booking, history);
-  }
-  return renderFromStatus(booking);
-}
-
-function renderFromHistory(booking, history) {
-  const items = history.map((h, i) => {
-    const label = h.toStatus || 'Update';
-    const actor = h.isSystem
-      ? 'System'
-      : (h.changedByName || h.changedByEmail || 'User');
-    const notes = h.reason || null;
-    const tone = toneForStatus(h.toStatus);
-    return eventHtml({
-      label,
-      done: true,
-      timestamp: h.changedAt,
-      actor,
-      notes,
-      tone,
-      fromStatus: h.fromStatus,
-      isLast: i === history.length - 1,
-    });
+  const steps = [];
+  steps.push({
+    key: 'submit', name: 'Submitted', state: 'done',
+    actor: booking.requesterName || booking.requester || actorOf(first), at: booking.createdAt || first?.changedAt,
   });
 
-  return `
-    <div class="timeline" role="list" aria-label="Booking history">
-      ${items.join('')}
-    </div>
-    <p class="text-xs text-muted mt-3">Every status change is recorded with actor and reason for audit.</p>
-  `;
-}
+  const closedEarly = ['Cancelled', 'Expired'].includes(status);
 
-function renderFromStatus(booking) {
-  const status = booking.status || '';
-  const events = [];
-
-  events.push({
-    label: 'Request Submitted',
-    done: true,
-    timestamp: booking.createdAt || booking.createdDate,
-    actor: booking.requesterName || booking.requester,
-    notes: null,
-    tone: 'accent',
-  });
-
-  if (['Manager Validated', 'Pending HR Decision', 'Approved', 'Declined', 'Rescheduled', 'Expired', 'Cancelled'].includes(status)
-      && status !== 'Pending Manager Validation' && status !== 'Rejected by Manager') {
-    if (booking.managerValidatedAt || booking.validatedAt) {
-      events.push({
-        label: 'Manager Validated',
-        done: true,
-        timestamp: booking.managerValidatedAt || booking.validatedAt,
-        actor: booking.managerName || booking.departmentManager,
-        notes: booking.managerNotes,
-        tone: 'accent',
-      });
+  if (showManager) {
+    const validated = hist.find((h) => h.fromStatus === MANAGER_STAGE && FINAL_STAGE.includes(h.toStatus));
+    const rejected = hist.find((h) => h.toStatus === 'Rejected by Manager');
+    if (escalated) {
+      steps.push({ key: 'manager', name: 'Manager validation', state: 'skipped', meta: 'Skipped: no manager assigned' });
+    } else if (validated) {
+      steps.push({ key: 'manager', name: 'Manager validation', state: 'done', actor: actorOf(validated) || booking.validatedBy, at: validated.changedAt, note: validated.reason });
+    } else if (rejected) {
+      steps.push({ key: 'manager', name: 'Manager validation', state: 'rejected', meta: 'Rejected', actor: actorOf(rejected), at: rejected.changedAt, note: rejected.reason || booking.declineReason });
+    } else if (status === MANAGER_STAGE) {
+      steps.push({ key: 'manager', name: 'Manager validation', state: 'current', meta: booking.departmentManager ? `Waiting for ${booking.departmentManager}` : 'Waiting for the manager' });
+    } else if (status === 'Revision Requested') {
+      steps.push({ key: 'manager', name: 'Manager validation', state: 'current', meta: 'Revision requested', note: booking.managerNotes });
+    } else {
+      steps.push({ key: 'manager', name: 'Manager validation', state: closedEarly ? 'skipped' : 'pending' });
     }
-  } else if (status === 'Pending Manager Validation') {
-    events.push({
-      label: 'Manager Validation',
-      done: false,
-      timestamp: null,
-      actor: null,
-      notes: null,
-      tone: null,
-    });
-  } else if (status === 'Rejected by Manager') {
-    events.push({
-      label: 'Rejected by Manager',
-      done: true,
-      timestamp: booking.updatedAt,
-      actor: booking.managerName,
-      notes: booking.managerNotes || booking.declineReason,
-      tone: 'clay',
-    });
   }
 
-  if (status === 'Approved') {
-    events.push({
-      label: 'Approved',
-      done: true,
-      timestamp: booking.hrDecidedAt || booking.updatedAt,
-      actor: booking.hrName,
-      notes: booking.hrNotes,
-      tone: 'accent',
-    });
-  } else if (status === 'Declined') {
-    events.push({
-      label: 'Declined',
-      done: true,
-      timestamp: booking.hrDecidedAt || booking.updatedAt,
-      actor: booking.hrName,
-      notes: booking.hrNotes || booking.declineReason,
-      tone: 'clay',
-    });
-  } else if (status === 'Rescheduled') {
-    events.push({
-      label: 'Rescheduled',
-      done: true,
-      timestamp: booking.hrDecidedAt || booking.updatedAt,
-      actor: booking.hrName,
-      notes: booking.hrNotes,
-      tone: 'clay',
-    });
-  } else if (status === 'Expired') {
-    events.push({
-      label: 'Expired',
-      done: true,
-      timestamp: booking.updatedAt,
-      actor: 'System',
-      notes: 'Event date passed while still undecided',
-      tone: 'clay',
-    });
-  } else if (status === 'Cancelled') {
-    events.push({
-      label: 'Cancelled',
-      done: true,
-      timestamp: booking.updatedAt,
-      actor: null,
-      notes: booking.cancelReason,
-      tone: 'clay',
-    });
-  } else if (['Pending HR Decision', 'Manager Validated'].includes(status)) {
-    events.push({
-      label: 'Reviewing Officer Review',
-      done: false,
-      timestamp: null,
-      actor: null,
-      notes: null,
-      tone: null,
-    });
-  } else if (status === 'Revision Requested') {
-    events.push({
-      label: 'Revision Requested',
-      done: true,
-      timestamp: booking.updatedAt,
-      actor: null,
-      notes: booking.managerNotes || booking.hrNotes,
-      tone: 'clay',
-    });
+  const managerRejected = status === 'Rejected by Manager';
+  const decision = [...hist].reverse().find((h) => ['Approved', 'Declined'].includes(h.toStatus) && h.fromStatus !== 'Reschedule Proposed')
+    || [...hist].reverse().find((h) => ['Approved', 'Declined'].includes(h.toStatus));
+  const atFinal = FINAL_STAGE.includes(status);
+  if (managerRejected || (showManager && status === MANAGER_STAGE)) {
+    steps.push({ key: 'final', name: 'Reviewing Officer decision', state: managerRejected ? 'skipped' : 'pending' });
+  } else if (decision) {
+    steps.push({ key: 'final', name: 'Reviewing Officer decision', state: decision.toStatus === 'Declined' ? 'rejected' : 'done', actor: actorOf(decision) || booking.decidedBy, at: decision.changedAt, note: decision.reason });
+  } else if (atFinal || status === 'Reschedule Proposed' || (status === 'Revision Requested' && !showManager)) {
+    steps.push({ key: 'final', name: 'Reviewing Officer decision', state: 'current', meta: status === 'Revision Requested' ? 'Revision requested' : 'Waiting for an independent Reviewing Officer' });
+  } else {
+    steps.push({ key: 'final', name: 'Reviewing Officer decision', state: closedEarly ? 'skipped' : 'pending' });
   }
 
-  return `
-    <div class="timeline" role="list" aria-label="Booking progress">
-      ${events.map((e, i) => eventHtml({ ...e, isLast: i === events.length - 1 })).join('')}
-    </div>
-  `;
+  const outcomeMap = {
+    Approved: ['Approved', 'done'], Rescheduled: ['Rescheduled', 'done'], Completed: ['Completed', 'done'],
+    Declined: ['Declined', 'rejected'], 'Rejected by Manager': ['Rejected', 'rejected'],
+    Cancelled: ['Cancelled', 'skipped'], Expired: ['Expired', 'skipped'], 'No-Show': ['No-show', 'rejected'],
+    'Reschedule Proposed': ['Reschedule proposed', 'current'],
+  };
+  const [oName, oState] = outcomeMap[status] || ['Approved or declined', 'pending'];
+  const outcomeAt = oState === 'pending' ? undefined : (status === 'Cancelled' ? booking.updatedAt : decision?.changedAt || booking.decidedAt || booking.updatedAt);
+  steps.push({
+    key: 'outcome', name: oName, state: oState, at: outcomeAt,
+    meta: status === 'Reschedule Proposed' ? 'Waiting for the requester' : (status === 'Cancelled' && booking.cancelReason ? booking.cancelReason : undefined),
+  });
+  return steps;
 }
 
-function toneForStatus(status) {
-  if (!status) return 'accent';
-  if (['Approved', 'Completed', 'Manager Validated', 'Pending HR Decision'].includes(status)) return 'accent';
-  if (['Declined', 'Rejected by Manager', 'Cancelled', 'Expired', 'No-Show'].includes(status)) return 'clay';
-  return 'accent';
+const MARK = { done: '✓', rejected: '✕', skipped: '–', pending: '', current: '' };
+
+/** Compact vertical progress list (fits a narrow side panel). */
+export function approvalProgress(booking) {
+  const steps = approvalSteps(booking);
+  return `<ol class="vsteps" aria-label="Approval progress">${steps.map((s, i) => `
+    <li class="is-${s.state}" ${s.state === 'current' ? 'aria-current="step"' : ''}>
+      <span class="vs-dot" aria-hidden="true">${MARK[s.state] || i + 1}</span>
+      <div class="vs-body">
+        <div class="vs-name">${escapeHtml(s.name)}<span class="sr-only"> — ${s.state}</span></div>
+        ${s.actor || s.at ? `<div class="vs-meta">${s.actor ? escapeHtml(s.actor) : ''}${s.actor && s.at ? ' · ' : ''}${s.at ? escapeHtml(formatDateTime(s.at)) : ''}</div>` : ''}
+        ${s.meta ? `<div class="vs-meta">${escapeHtml(s.meta)}</div>` : ''}
+        ${s.note ? `<div class="vs-note">${escapeHtml(s.note)}</div>` : ''}
+      </div>
+    </li>`).join('')}</ol>`;
 }
 
-function eventHtml({ label, done, timestamp, actor, notes, tone, fromStatus, isLast }) {
-  const dotCls = done
-    ? (tone === 'clay' ? 'bg-clay border-clay' : 'bg-accent border-accent')
-    : 'bg-paper border-rule';
-  const line = isLast ? '' : '<span class="timeline-line" aria-hidden="true"></span>';
-  const when = timestamp ? formatDateTime(timestamp) : (done ? '—' : 'Waiting');
-  const who = actor ? escapeHtml(actor) : (done ? '—' : '—');
-  const from = fromStatus
-    ? `<span class="text-muted">from ${escapeHtml(fromStatus)}</span> → `
-    : '';
-  return `
-    <div class="timeline-item" role="listitem">
-      <div class="timeline-rail">
-        <span class="timeline-dot border-2 ${dotCls}"></span>
-        ${line}
-      </div>
-      <div class="timeline-body ${done ? '' : 'opacity-60'}">
-        <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-          <span class="font-medium text-sm">${from}<span class="${done ? 'text-ink' : 'text-muted'}">${escapeHtml(label)}</span></span>
-          <span class="text-[11px] text-muted">${escapeHtml(when)}</span>
-        </div>
-        <div class="text-xs text-muted mt-0.5">${who !== '—' ? `By ${who}` : ''}</div>
-        ${notes ? `<p class="mt-1 text-sm text-ink/90 border-l-2 border-rule pl-2">${escapeHtml(notes)}</p>` : ''}
-      </div>
-    </div>
-  `;
+const TONE = {
+  Approved: 'green', Completed: 'gray', Rescheduled: '', 'Reschedule Proposed': '',
+  Declined: 'red', 'Rejected by Manager': 'red', 'No-Show': 'red',
+  Cancelled: 'gray', Expired: 'gray',
+  'Pending Manager Validation': 'amber', 'Pending HR Decision': 'amber', 'Manager Validated': 'amber', 'Revision Requested': 'amber',
+};
+const LABEL = { 'Pending HR Decision': 'Sent for Reviewing Officer decision', 'Pending Manager Validation': 'Sent for manager validation', 'Manager Validated': 'Sent for Reviewing Officer decision' };
+
+function eventLabel(h) {
+  if (!h.fromStatus) return 'Request submitted';
+  if (h.fromStatus === MANAGER_STAGE && FINAL_STAGE.includes(h.toStatus)) return 'Validated by manager';
+  if (h.fromStatus === 'Reschedule Proposed' && h.toStatus === 'Rescheduled') return 'Reschedule accepted';
+  if (h.fromStatus === 'Reschedule Proposed') return `Reschedule declined — back to ${h.toStatus}`;
+  if (h.toStatus === 'Reschedule Proposed') return 'New schedule proposed';
+  if (h.toStatus === 'Approved') return 'Approved';
+  return LABEL[h.toStatus] || h.toStatus || 'Update';
+}
+
+/** Full audit trail, oldest first, with who did what and when. */
+export function timeline(booking) {
+  const hist = sortedHistory(booking);
+  if (!hist.length) return '<p class="muted" style="margin:0">No history has been recorded yet.</p>';
+  return `<ul class="tl" aria-label="Booking history">${hist.map((h) => `
+    <li>
+      <span class="dot ${TONE[h.toStatus] ?? ''}"></span>
+      <div class="head"><span class="what">${escapeHtml(eventLabel(h))}</span><span class="when">${escapeHtml(formatDateTime(h.changedAt))}</span></div>
+      <div class="who">${escapeHtml(actorOf(h) || 'System')}</div>
+      ${h.reason ? `<p class="note">${escapeHtml(h.reason)}</p>` : ''}
+    </li>`).join('')}</ul>`;
+}
+
+/** Only the rescheduling part of the history. */
+export function rescheduleHistory(booking) {
+  const hist = sortedHistory(booking).filter((h) => h.toStatus === 'Reschedule Proposed' || h.fromStatus === 'Reschedule Proposed');
+  if (!hist.length) return '';
+  return `<ul class="tl">${hist.map((h) => `
+    <li><span class="dot ${h.toStatus === 'Reschedule Proposed' ? '' : h.toStatus === 'Rescheduled' ? 'green' : 'amber'}"></span>
+      <div class="head"><span class="what">${escapeHtml(eventLabel(h))}</span><span class="when">${escapeHtml(formatDateTime(h.changedAt))}</span></div>
+      <div class="who">${escapeHtml(actorOf(h) || 'System')}</div>${h.reason ? `<p class="note">${escapeHtml(h.reason)}</p>` : ''}</li>`).join('')}</ul>`;
 }

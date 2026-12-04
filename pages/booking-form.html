@@ -3,349 +3,436 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>New Booking Request — Venue Booking</title>
+  <title>New Booking — Venue Booking</title>
   <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="../assets/css/tokens.css" />
-  <link rel="stylesheet" href="../assets/css/shell.css" />
-  <link rel="stylesheet" href="../assets/css/components.css" />
-  <link rel="stylesheet" href="../assets/css/tokens.css" />
-  <link rel="stylesheet" href="../assets/css/shell.css" />
-  <link rel="stylesheet" href="../assets/css/components.css" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700;9..144,800;9..144,900&family=Inter+Tight:wght@400;500;700&display=swap" rel="stylesheet" />
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          fontFamily: { display: ['Fraunces', 'Georgia', 'serif'], sans: ['"Inter Tight"', 'system-ui', 'sans-serif'] },
-          colors: { paper: '#faf8f5', ink: '#1a1815', muted: '#6b6560', rule: '#e8e4dd', accent: '#3d6b66', 'accent-soft': '#e6efee', clay: '#b5623f' },
-          borderRadius: { DEFAULT: '4px', sm: '2px' },
-          boxShadow: { card: '0 1px 0 rgba(0,0,0,0.03), 0 8px 24px -16px rgba(0,0,0,0.14)' },
-        },
-      },
-    };
-  </script>
-  <style>body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:9999;opacity:0.03;background-image:url('../assets/noise.svg');background-repeat:repeat}</style>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../assets/css/tokens.css" />
+  <link rel="stylesheet" href="../assets/css/shell.css" />
+  <link rel="stylesheet" href="../assets/css/components.css" />
 </head>
-<body class="bg-paper text-ink font-sans antialiased" data-page-title="New Booking Request">
+<body data-page-title="New Booking">
   <div id="app">
-    <div id="page-header"></div>
-    <form id="booking-form" class="max-w-4xl" novalidate>
-      <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
-        <div class="sm:col-span-2">
-          <label class="mb-1.5 block text-[11px] font-medium uppercase tracking-[0.08em] text-muted" for="venueId">Venue</label>
-          <select name="venueId" id="venueId" required class="w-full rounded border border-rule bg-paper px-3 py-2.5 text-sm text-ink outline-none focus:border-ink/40 focus:ring-1 focus:ring-ink/10">
-            <option value="">Select venue…</option>
-          </select>
-          <p class="field-error mt-1 text-xs text-clay hidden" data-for="venueId"></p>
-        </div>
-        <div class="sm:col-span-2">
-          <span class="mb-1.5 block text-[11px] font-medium uppercase tracking-[0.08em] text-muted">Date &amp; time</span>
-          <div id="booking-calendar"></div>
-          <input type="hidden" name="date" id="date" />
-          <input type="hidden" name="startTime" id="startTime" />
-          <input type="hidden" name="endTime" id="endTime" />
-          <p class="field-error mt-2 text-xs text-clay hidden" data-for="date"></p>
-          <p class="field-error mt-1 text-xs text-clay hidden" data-for="startTime"></p>
-          <p class="field-error mt-1 text-xs text-clay hidden" data-for="endTime"></p>
-        </div>
-        <div class="sm:col-span-2">
-          <label class="mb-1.5 block text-[11px] font-medium uppercase tracking-[0.08em] text-muted" for="purpose">Purpose</label>
-          <input type="text" name="purpose" id="purpose" required class="w-full rounded border border-rule bg-paper px-3 py-2.5 text-sm text-ink outline-none focus:border-ink/40 focus:ring-1 focus:ring-ink/10" placeholder="Brief purpose of the event" />
-          <p class="field-error mt-1 text-xs text-clay hidden" data-for="purpose"></p>
-        </div>
+    <div class="page-head">
+      <div>
+        <div class="crumbs"><a href="my-requests.html">Bookings</a> / New booking</div>
+        <h1>New booking request</h1>
+        <p>Tell us about the event, choose a venue and a time that is actually free, then review and submit.</p>
+      </div>
+    </div>
+
+    <div id="wiz">
+      <ol class="wiz-steps" id="wiz-steps" aria-label="Booking steps"></ol>
+
+      <div class="wiz">
         <div>
-          <label class="mb-1.5 block text-[11px] font-medium uppercase tracking-[0.08em] text-muted" for="eventType">Event type</label>
-          <select name="eventType" id="eventType" required class="w-full rounded border border-rule bg-paper px-3 py-2.5 text-sm text-ink outline-none focus:border-ink/40 focus:ring-1 focus:ring-ink/10">
-            <option value="">Select…</option>
-            <option>Meeting</option>
-            <option>Training</option>
-            <option>Conference</option>
-            <option>Workshop</option>
-            <option>Social</option>
-            <option>Other</option>
-          </select>
-          <p class="field-error mt-1 text-xs text-clay hidden" data-for="eventType"></p>
+          <form id="booking-form" class="panel" novalidate autocomplete="off">
+            <!-- ============ 1. EVENT ============ -->
+            <section class="panel-body wiz-section" data-step="1">
+              <h2>1 · Event information</h2>
+              <p class="lead">What is the event and how many people will attend?</p>
+              <div class="form-grid">
+                <div class="span-2">
+                  <label class="form-label" for="title">Event title <span class="req">*</span></label>
+                  <input class="form-control" type="text" id="title" name="title" maxlength="200" placeholder="e.g. Q1 planning workshop" />
+                  <p class="form-error hidden" data-for="title"></p>
+                </div>
+                <div class="span-2">
+                  <label class="form-label" for="purpose">Purpose / description <span class="req">*</span></label>
+                  <textarea class="form-control" id="purpose" name="purpose" rows="3" maxlength="500" placeholder="What will happen at this event?"></textarea>
+                  <p class="form-error hidden" data-for="purpose"></p>
+                </div>
+                <div>
+                  <label class="form-label" for="eventType">Event category <span class="req">*</span></label>
+                  <select class="form-control" id="eventType" name="eventType">
+                    <option value="">Select…</option>
+                    <option>Meeting</option><option>Training</option><option>Conference</option>
+                    <option>Workshop</option><option>Social</option><option>Other</option>
+                  </select>
+                  <p class="form-error hidden" data-for="eventType"></p>
+                </div>
+                <div>
+                  <label class="form-label" for="attendees">Number of attendees <span class="req">*</span></label>
+                  <input class="form-control" type="number" id="attendees" name="attendees" min="1" inputmode="numeric" />
+                  <p class="form-hint" id="capacity-hint"></p>
+                  <p class="form-error hidden" data-for="attendees"></p>
+                </div>
+                <div class="span-2" id="department-panel">
+                  <span class="form-label">Requesting department</span>
+                  <input type="hidden" id="departmentId" name="departmentId" />
+                  <input type="hidden" id="departmentManagerId" name="departmentManagerId" />
+                  <div id="department-summary" class="form-control" style="height:auto;min-height:34px;display:flex;align-items:center;background:var(--bg-2)">
+                    <span class="muted">Resolving your department…</span>
+                  </div>
+                  <p class="form-error hidden" data-for="departmentId"></p>
+                </div>
+              </div>
+            </section>
+
+            <!-- ============ 2. VENUE ============ -->
+            <section class="panel-body wiz-section hidden" data-step="2">
+              <h2>2 · Choose a venue</h2>
+              <p class="lead">Compare capacity, facilities and how busy each venue is before you pick one.</p>
+              <div class="toolbar" style="margin-bottom:10px;justify-content:space-between">
+                <div class="toolbar">
+                  <label class="check"><input type="checkbox" id="fit-only" /> Only venues that fit my group</label>
+                  <select class="form-control" id="venue-sort" style="width:auto;height:30px" aria-label="Sort venues">
+                    <option value="name">Sort: name</option>
+                    <option value="cap-asc">Sort: capacity (small → large)</option>
+                    <option value="cap-desc">Sort: capacity (large → small)</option>
+                    <option value="free">Sort: most free time</option>
+                  </select>
+                </div>
+                <button type="button" class="btn btn-outline btn-sm" id="compare-btn" disabled>Compare selected</button>
+              </div>
+              <div id="venue-grid" class="venue-grid"><div class="loading-row"><span class="spinner"></span> Loading venues…</div></div>
+              <p class="form-error hidden" data-for="venueId"></p>
+            </section>
+
+            <!-- ============ 3. SCHEDULE ============ -->
+            <section class="panel-body wiz-section hidden" data-step="3">
+              <h2>3 · Date and time</h2>
+              <p class="lead" id="schedule-lead">Pick a date, then a start and end time from the free slots.</p>
+              <div id="availability"></div>
+              <p class="form-error hidden" data-for="date"></p>
+              <p class="form-error hidden" data-for="startTime"></p>
+              <p class="form-error hidden" data-for="endTime"></p>
+            </section>
+
+            <!-- ============ 4. ADDITIONAL ============ -->
+            <section class="panel-body wiz-section hidden" data-step="4">
+              <h2>4 · Additional information</h2>
+              <p class="lead">Equipment and anything else the venue team should know. All optional.</p>
+              <span class="form-label">Equipment and services</span>
+              <div id="requirements-box" class="grid-2" style="margin-bottom:12px"><p class="muted">Loading options…</p></div>
+              <label class="form-label" for="additionalRequirements">Special requirements / remarks</label>
+              <textarea class="form-control" id="additionalRequirements" name="additionalRequirements" rows="3" placeholder="Seating layout, catering, accessibility needs…"></textarea>
+            </section>
+
+            <!-- ============ 5. REVIEW ============ -->
+            <section class="panel-body wiz-section hidden" data-step="5">
+              <h2>5 · Review and submit</h2>
+              <p class="lead">Check everything below. You can go back and change any section.</p>
+              <div id="review"></div>
+              <div id="conflict-alert" class="notice error hidden" role="alert" aria-live="assertive">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><path d="M12 9v4M12 17h.01"/></svg>
+                <div style="min-width:0;flex:1">
+                  <b id="conflict-title">Unable to submit this request</b>
+                  <div id="conflict-text"></div>
+                  <ul id="conflict-list" style="margin:6px 0 0;padding-left:18px"></ul>
+                </div>
+              </div>
+            </section>
+
+            <div class="wiz-nav">
+              <button type="button" class="btn btn-outline" id="btn-back">← Back</button>
+              <div class="toolbar">
+                <a href="my-requests.html" class="btn btn-ghost">Cancel</a>
+                <button type="button" class="btn btn-primary" id="btn-next">Next →</button>
+                <button type="submit" class="btn btn-primary hidden" id="btn-submit"><span id="submit-label">Submit booking request</span></button>
+              </div>
+            </div>
+          </form>
         </div>
-        <div>
-          <label class="mb-1.5 block text-[11px] font-medium uppercase tracking-[0.08em] text-muted" for="attendees">Attendees</label>
-          <input type="number" name="attendees" id="attendees" min="1" required class="w-full rounded border border-rule bg-paper px-3 py-2.5 text-sm text-ink outline-none focus:border-ink/40 focus:ring-1 focus:ring-ink/10" />
-          <p class="field-error mt-1 text-xs text-clay hidden" data-for="attendees"></p>
-        </div>
-        <div class="sm:col-span-2" id="department-panel">
-          <label class="mb-1.5 block text-[11px] font-medium uppercase tracking-[0.08em] text-muted">Department</label>
-          <input type="hidden" name="departmentId" id="departmentId" value="" />
-          <input type="hidden" name="departmentManagerId" id="departmentManagerId" value="" />
-          <div id="department-summary" class="rounded border border-rule bg-paper px-3 py-2.5 text-sm text-ink">
-            <span class="text-muted">Resolving your department…</span>
+
+        <aside class="wiz-side" aria-label="Booking summary">
+          <div class="panel">
+            <div class="panel-head"><h3>Booking summary</h3></div>
+            <div class="panel-body sum" id="summary"></div>
           </div>
-          <p class="field-error mt-1 text-xs text-clay hidden" data-for="departmentId"></p>
-          <p class="mt-1 text-xs text-muted" id="department-hint">Your request is forwarded automatically to the manager of your department.</p>
-        </div>
-        <div class="sm:col-span-2">
-          <span class="mb-1.5 block text-[11px] font-medium uppercase tracking-[0.08em] text-muted">Additional requirements</span>
-          <div id="requirements-box" class="mb-3 grid gap-2 sm:grid-cols-2"><p class="text-sm text-muted">Loading options…</p></div>
-          <label class="mb-1.5 block text-[11px] font-medium uppercase tracking-[0.08em] text-muted" for="additionalRequirements">Other notes</label>
-          <textarea name="additionalRequirements" id="additionalRequirements" rows="3" class="w-full rounded border border-rule bg-paper px-3 py-2.5 text-sm text-ink outline-none focus:border-ink/40 focus:ring-1 focus:ring-ink/10 resize-y" placeholder="AV, catering, accessibility…"></textarea>
-        </div>
+        </aside>
       </div>
+    </div>
 
-      <div id="conflict-alert" class="hidden mt-5 border border-clay/40 bg-clay/5 text-ink text-sm px-4 py-3 rounded flex items-start gap-2" role="alert" aria-live="assertive">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" class="text-clay shrink-0 mt-0.5"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><path d="M12 9v4M12 17h.01"/></svg>
-        <div class="min-w-0 flex-1">
-          <p class="font-medium text-clay" id="conflict-title">Unable to submit this request</p>
-          <p id="conflict-text" class="mt-0.5">Please fix the problems listed below and try again.</p>
-          <ul id="conflict-list" class="mt-2 list-disc pl-4 space-y-0.5 text-sm"></ul>
-        </div>
-      </div>
-
-      <div class="flex items-center gap-3 mt-8 pt-6 border-t border-rule">
-        <button type="submit" id="submit-btn" class="inline-flex items-center justify-center rounded px-4 py-2.5 text-sm font-medium text-paper bg-ink hover:bg-ink/90 transition-colors duration-150 disabled:opacity-50">
-          <span id="submit-btn-label">Submit request</span>
-        </button>
-        <a href="my-requests.html" class="inline-flex items-center justify-center rounded px-4 py-2.5 text-sm font-medium text-muted hover:text-ink hover:bg-rule/40 transition-colors duration-150">Cancel</a>
-      </div>
-    </form>
-
-    <section id="submit-success" class="hidden max-w-xl" aria-live="polite">
-      <div class="rounded border border-rule bg-paper p-6">
-        <div class="mb-4 flex items-center gap-3">
-          <span class="flex h-10 w-10 items-center justify-center rounded-full bg-accent text-lg text-paper">✓</span>
-          <div>
-            <h2 class="font-display text-2xl font-medium tracking-[-0.02em]">Request submitted</h2>
-            <p class="text-sm text-muted">Your booking was recorded. You don't need to submit it again.</p>
+    <section id="submit-success" class="hidden" aria-live="polite">
+      <div class="panel" style="max-width:640px">
+        <div class="panel-body">
+          <div class="notice ok" style="margin-bottom:12px">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg>
+            <div><b>Booking request submitted</b><div>Your request was saved. You do not need to submit it again.</div></div>
           </div>
-        </div>
-        <dl id="success-details" class="mb-5 grid grid-cols-[110px_1fr] gap-x-4 gap-y-2 text-sm"></dl>
-        <p id="success-next" class="mb-5 rounded bg-rule/30 px-3 py-2 text-sm"></p>
-        <div class="flex flex-wrap gap-3">
-          <a id="success-view" href="my-requests.html" class="inline-flex items-center justify-center rounded px-4 py-2.5 text-sm font-medium text-paper bg-ink hover:bg-ink/90 transition-colors duration-150">View this request</a>
-          <a href="my-requests.html" class="inline-flex items-center justify-center rounded px-4 py-2.5 text-sm font-medium border border-rule hover:bg-rule/40 transition-colors duration-150">My requests</a>
-          <a href="booking-form.html" class="inline-flex items-center justify-center rounded px-4 py-2.5 text-sm font-medium text-muted hover:text-ink hover:bg-rule/40 transition-colors duration-150">Book another</a>
+          <dl id="success-details" class="kv" style="margin-bottom:12px"></dl>
+          <p id="success-next" class="notice info"></p>
+          <div class="toolbar" style="margin-top:14px">
+            <a id="success-view" class="btn btn-primary" href="my-requests.html">View this booking</a>
+            <a class="btn btn-outline" href="my-requests.html">My bookings</a>
+            <a class="btn btn-ghost" href="booking-form.html">Book another</a>
+          </div>
         </div>
       </div>
     </section>
   </div>
+
   <script type="module">
     import '../js/app.js';
-    import { getVenues, getUsers, createBooking, getRequirementOptions, getRequirementAvailability, getDepartments, setMyDepartment } from '../js/api.js';
-    import { escapeHtml, debounce, formatDate, formatTime } from '../js/utils.js';
-    import { pageHeader } from '../js/ui.js';
+    import { getVenues, createBooking, getBooking, getRequirementOptions, getRequirementAvailability, getDepartments, setMyDepartment, getVenueAvailability } from '../js/api.js';
+    import { escapeHtml, debounce, formatDate, formatTime, parseQuery } from '../js/utils.js';
     import { validateBookingForm } from '../js/validators.js';
-    import { mountBookingCalendar } from '../components/booking-calendar.js';
+    import { mountAvailabilityPicker, freeHoursInRange, fmtDuration, toMin } from '../components/availability-picker.js';
     import { toast } from '../components/toast.js';
     import { session, setSession, loadSession } from '../js/auth.js';
     import { openModal, closeModal } from '../components/modal.js';
 
+    const STEPS = [
+      { n: 1, t: 'Event' },
+      { n: 2, t: 'Venue' },
+      { n: 3, t: 'Schedule' },
+      { n: 4, t: 'Additional' },
+      { n: 5, t: 'Review' },
+    ];
+    const FIELD_STEP = {
+      title: 1, purpose: 1, eventType: 1, attendees: 1, departmentId: 1,
+      venueId: 2, date: 3, startTime: 3, endTime: 3, additionalRequirements: 4, requirements: 4,
+    };
+
     window.__pageInit = async function () {
-      document.getElementById('page-header').innerHTML = pageHeader({
-        description: 'Submit a venue booking request. It goes to your department manager, then to the appointed Reviewing Officer.',
-      });
+      const form = document.getElementById('booking-form');
+      const q = parseQuery();
+      const me = session() || (await loadSession());
+      const state = {
+        step: 1,
+        maxStep: 1,
+        venueId: '',
+        venues: [],
+        venueFree: new Map(), // venueId -> free hours in the next 7 days
+        compare: new Set(),
+        schedule: { date: '', startTime: '', endTime: '', complete: false },
+        dept: { id: '', name: '', managerId: '', managerName: '' },
+        reqOptions: [],
+        reqAvail: null,
+        submitting: false,
+      };
+      const $ = (id) => document.getElementById(id);
+      const val = (id) => (form.elements[id]?.value ?? '').trim();
+      const venueById = (id) => state.venues.find((v) => String(v.id) === String(id));
+      const venue = () => venueById(state.venueId);
 
-      const venueSel = document.getElementById('venueId');
-      const deptIdInput = document.getElementById('departmentId');
-      const mgrIdInput = document.getElementById('departmentManagerId');
-      const deptSummary = document.getElementById('department-summary');
-      const deptHint = document.getElementById('department-hint');
-
-      // ── Resolve department automatically (or ask once and remember) ──
-      async function resolveDepartment() {
-        let user = session();
-        if (!user) {
-          try { user = await loadSession(); } catch (_) { user = null; }
+      // ------------------------------------------------------------ approval path (what happens next)
+      function approvalPath() {
+        const r = me?.role;
+        if (r === 'Employee') {
+          return state.dept.managerId
+            ? `Your department manager${state.dept.managerName ? ` (${state.dept.managerName})` : ''} validates it, then a Reviewing Officer makes the final decision.`
+            : 'No manager is assigned to your department, so it goes straight to a Reviewing Officer for the final decision.';
         }
-        let departments = [];
-        try {
-          const data = await getDepartments({ active: 1 });
-          departments = Array.isArray(data) ? data : data?.items || [];
-        } catch (_) { departments = []; }
-
-        const byId = new Map(departments.map((d) => [Number(d.id), d]));
-        const managed = (user?.managedDepartments || []).map((d) => ({ id: Number(d.id), name: d.name }));
-
-        // 1) User is registered as manager of one or more departments → pick that, no modal.
-        if (managed.length === 1) {
-          applyDepartment(managed[0].id, managed[0].name, byId.get(managed[0].id)?.managerId, byId.get(managed[0].id)?.managerName, 'You are the manager of this department.');
-          return;
-        }
-        if (managed.length > 1) {
-          // Rare: manages several — still no free-form modal of all depts; pick among managed only.
-          await pickDepartmentModal(managed, 'You manage more than one department. Choose which this booking is for.');
-          return;
-        }
-
-        // 2) Profile already has a department → use it.
-        if (user?.departmentId) {
-          const d = byId.get(Number(user.departmentId));
-          applyDepartment(
-            Number(user.departmentId),
-            user.department || d?.name || 'Your department',
-            d?.managerId,
-            d?.managerName,
-            d?.managerName ? `Forwarded to ${d.managerName} (department manager).` : 'No manager is assigned to this department yet; the request may go straight to the Reviewing Officer.'
-          );
-          return;
-        }
-
-        // 3) No department on profile → ask once, remember on the server.
-        if (!departments.length) {
-          deptSummary.innerHTML = '<span class="text-clay">No departments are configured. Ask an administrator.</span>';
-          return;
-        }
-        await pickDepartmentModal(
-          departments.map((d) => ({ id: Number(d.id), name: d.name, managerId: d.managerId, managerName: d.managerName })),
-          'Select your department. This is saved on your account so you will not be asked again.'
-        );
+        if (r === 'Manager') return 'It goes directly to a Reviewing Officer for the final decision. You cannot validate your own request.';
+        return 'It needs the final decision of a different Reviewing Officer. You cannot approve your own booking.';
       }
 
-      function applyDepartment(id, name, managerId, managerName, hint) {
-        deptIdInput.value = id || '';
-        mgrIdInput.value = managerId || '';
-        deptSummary.innerHTML = `
-          <div class="flex flex-wrap items-baseline justify-between gap-2">
-            <span class="font-medium">${escapeHtml(name || '—')}</span>
-            ${managerName ? `<span class="text-xs text-muted">Manager: ${escapeHtml(managerName)}</span>` : '<span class="text-xs text-muted">No manager assigned</span>'}
-          </div>`;
-        if (deptHint) deptHint.textContent = hint || 'Your request is forwarded automatically to the manager of your department.';
+      // ------------------------------------------------------------ department (auto-resolved, asked once if unknown)
+      const deptSummary = $('department-summary');
+      function applyDepartment(id, name, managerId, managerName) {
+        state.dept = { id: id || '', name: name || '', managerId: managerId || '', managerName: managerName || '' };
+        $('departmentId').value = id || '';
+        $('departmentManagerId').value = managerId || '';
+        deptSummary.innerHTML = `<span style="font-weight:600">${escapeHtml(name || '—')}</span>
+          <span class="muted" style="margin-left:auto;font-size:.78rem">${managerName ? `Manager: ${escapeHtml(managerName)}` : 'No manager assigned'}</span>`;
+        renderSummary();
       }
-
       async function pickDepartmentModal(options, message) {
-        const optionsHtml = options.map((o) => `<option value="${o.id}">${escapeHtml(o.name)}</option>`).join('');
-        const bodyHtml = `
-          <p class="text-sm text-muted mb-3">${escapeHtml(message)}</p>
-          <label class="mb-1.5 block text-[11px] font-medium uppercase tracking-[0.08em] text-muted" for="dept-pick">Department</label>
-          <select id="dept-pick" class="w-full rounded border border-rule bg-paper px-3 py-2.5 text-sm">
-            <option value="">Select…</option>
-            ${optionsHtml}
-          </select>
-          <p id="dept-pick-err" class="mt-2 text-xs text-clay hidden"></p>
-          <div class="mt-4 flex justify-end gap-2">
-            <button type="button" id="dept-pick-ok" class="px-4 py-2 text-sm bg-accent text-paper rounded-sm">Save department</button>
-          </div>`;
-        openModal({ title: 'Your department', bodyHtml });
-        document.getElementById('dept-pick-ok').addEventListener('click', async () => {
-          const sel = document.getElementById('dept-pick');
-          const err = document.getElementById('dept-pick-err');
-          const id = Number(sel.value || 0);
-          if (!id) {
-            err.textContent = 'Please choose a department.';
-            err.classList.remove('hidden');
-            return;
-          }
+        openModal({
+          title: 'Your department',
+          bodyHtml: `
+            <p class="muted" style="margin-top:0">${escapeHtml(message)}</p>
+            <label class="form-label" for="dept-pick">Department</label>
+            <select id="dept-pick" class="form-control"><option value="">Select…</option>${options.map((o) => `<option value="${o.id}">${escapeHtml(o.name)}</option>`).join('')}</select>
+            <p id="dept-pick-err" class="form-error hidden"></p>
+            <div class="toolbar" style="justify-content:flex-end;margin-top:14px"><button type="button" id="dept-pick-ok" class="btn btn-primary">Save department</button></div>`,
+        });
+        $('dept-pick-ok').addEventListener('click', async () => {
+          const id = Number($('dept-pick').value || 0);
+          const err = $('dept-pick-err');
+          if (!id) { err.textContent = 'Please choose a department.'; err.classList.remove('hidden'); return; }
           const opt = options.find((o) => Number(o.id) === id);
           try {
             const updated = await setMyDepartment(id);
             if (updated) setSession(updated);
             closeModal();
-            applyDepartment(id, opt?.name, opt?.managerId, opt?.managerName, 'Saved on your account for next time.');
+            applyDepartment(id, opt?.name, opt?.managerId, opt?.managerName);
             toast('Department saved.', 'success');
-          } catch (e) {
-            err.textContent = e.message || 'Could not save department.';
-            err.classList.remove('hidden');
-          }
+          } catch (e) { err.textContent = e.message || 'Could not save department.'; err.classList.remove('hidden'); }
         });
       }
+      async function resolveDepartment() {
+        let departments = [];
+        try { const d = await getDepartments({ active: 1 }); departments = Array.isArray(d) ? d : d?.items || []; } catch (_) { departments = []; }
+        const byId = new Map(departments.map((d) => [Number(d.id), d]));
+        const managed = (me?.managedDepartments || []).map((d) => ({ id: Number(d.id), name: d.name }));
+        if (managed.length === 1) {
+          const d = byId.get(managed[0].id);
+          return applyDepartment(managed[0].id, managed[0].name, d?.managerId, d?.managerName);
+        }
+        if (managed.length > 1) return pickDepartmentModal(managed, 'You manage more than one department. Choose which this booking is for.');
+        if (me?.departmentId) {
+          const d = byId.get(Number(me.departmentId));
+          return applyDepartment(Number(me.departmentId), me.department || d?.name || 'Your department', d?.managerId, d?.managerName);
+        }
+        if (!departments.length) {
+          deptSummary.innerHTML = '<span style="color:var(--danger)">No departments are configured. Ask an administrator.</span>';
+          return;
+        }
+        return pickDepartmentModal(departments.map((d) => ({ id: Number(d.id), name: d.name, managerId: d.managerId, managerName: d.managerName })),
+          'Select your department. It is saved on your account so you will not be asked again.');
+      }
 
-      await resolveDepartment();
+      // ------------------------------------------------------------ venues
+      const capHint = $('capacity-hint');
+      function attendees() { return Number(val('attendees')) || 0; }
+      function updateCapacityHint() {
+        const v = venue();
+        const n = attendees();
+        if (v && n > v.capacity) {
+          capHint.textContent = `${v.name} holds ${v.capacity} people, which is fewer than ${n}. Choose a larger venue or reduce the count.`;
+          capHint.style.color = 'var(--danger)';
+        } else {
+          capHint.style.color = '';
+          capHint.textContent = v ? `${v.name} holds up to ${v.capacity} people.` : '';
+        }
+      }
 
-      const venueCapacityById = new Map();
-      try {
-        const venues = await getVenues({ status: 'Available' });
-        const vlist = Array.isArray(venues) ? venues : venues?.items || [];
-        vlist.forEach((v) => {
-          const opt = document.createElement('option');
-          opt.value = v.id;
-          const cap = v.capacity != null ? Number(v.capacity) : null;
-          if (cap != null && Number.isFinite(cap)) venueCapacityById.set(String(v.id), cap);
-          opt.textContent = `${v.name}${cap != null ? ` (cap. ${cap})` : ''}`;
-          if (cap != null) opt.dataset.capacity = String(cap);
-          venueSel.appendChild(opt);
+      function venueCard(v) {
+        const n = attendees();
+        const fits = !n || v.capacity >= n;
+        const bookable = v.status === 'Available';
+        const selected = String(v.id) === String(state.venueId);
+        const free = state.venueFree.get(v.id);
+        const tags = (v.facilities || []).slice(0, 5).map((f) => `<span class="tag">${escapeHtml(f)}</span>`).join('')
+          + ((v.facilities || []).length > 5 ? `<span class="tag">+${v.facilities.length - 5}</span>` : '');
+        const status = bookable ? '<span class="tag green">Available</span>' : `<span class="tag red">${escapeHtml(v.status)}</span>`;
+        return `
+          <div class="venue-card ${selected ? 'is-selected' : ''} ${fits ? '' : 'is-small'}" data-venue="${v.id}" role="radio" aria-checked="${selected}" tabindex="${bookable ? 0 : -1}" ${bookable ? '' : 'aria-disabled="true"'} style="${bookable ? '' : 'opacity:.6;cursor:not-allowed'}">
+            <div class="vc-top">
+              <div style="min-width:0">
+                <div class="vc-name">${escapeHtml(v.name)}</div>
+                ${v.location ? `<div class="vc-loc">${escapeHtml(v.location)}</div>` : ''}
+              </div>
+              <span class="check-pill" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6L9 17l-5-5"/></svg></span>
+            </div>
+            ${v.description ? `<p class="vc-desc">${escapeHtml(v.description)}</p>` : ''}
+            <div class="vc-meta">
+              <span class="tag blue">Capacity ${v.capacity}</span>
+              ${status}
+              ${n ? (fits ? '<span class="tag green">Fits your group</span>' : `<span class="tag red">Too small for ${n}</span>`) : ''}
+            </div>
+            ${tags ? `<div class="vc-meta">${tags}</div>` : ''}
+            <div class="vc-meta" style="justify-content:space-between">
+              <span>${free === undefined ? 'Checking availability…' : free === null ? '' : free > 0 ? `≈ ${free} h free in the next 7 days` : 'Fully booked for the next 7 days'}</span>
+              ${bookable ? `<label class="check" style="font-size:.74rem"><input type="checkbox" data-compare="${v.id}" ${state.compare.has(v.id) ? 'checked' : ''}/> Compare</label>` : ''}
+            </div>
+          </div>`;
+      }
+
+      function renderVenues() {
+        const grid = $('venue-grid');
+        let list = [...state.venues];
+        if ($('fit-only').checked && attendees()) list = list.filter((v) => v.capacity >= attendees());
+        const sort = $('venue-sort').value;
+        list.sort((a, b) => {
+          if (sort === 'cap-asc') return a.capacity - b.capacity;
+          if (sort === 'cap-desc') return b.capacity - a.capacity;
+          if (sort === 'free') return (state.venueFree.get(b.id) ?? -1) - (state.venueFree.get(a.id) ?? -1);
+          return a.name.localeCompare(b.name);
         });
-      } catch {}
-
-      const attendeesInput = document.getElementById('attendees');
-      const capacityHint = document.createElement('p');
-      capacityHint.id = 'capacity-hint';
-      capacityHint.className = 'mt-1 text-xs text-muted';
-      attendeesInput?.parentElement?.appendChild(capacityHint);
-
-      function applyVenueCapacity() {
-        const cap = venueCapacityById.get(String(venueSel.value));
-        if (attendeesInput) {
-          if (cap != null) {
-            attendeesInput.max = String(cap);
-            capacityHint.textContent = `This venue holds up to ${cap} people. Bookings above that limit cannot be submitted.`;
-            capacityHint.classList.remove('text-clay');
-            capacityHint.classList.add('text-muted');
-          } else {
-            attendeesInput.removeAttribute('max');
-            capacityHint.textContent = '';
-          }
+        if (!list.length) {
+          grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1"><h3>No venues match</h3><p>Clear the “fits my group” filter or lower the attendee count.</p></div>';
+          return;
         }
+        grid.innerHTML = list.map(venueCard).join('');
+        grid.setAttribute('role', 'radiogroup');
+        grid.querySelectorAll('[data-venue]').forEach((card) => {
+          const choose = (e) => {
+            if (e.target.closest('[data-compare]')) return;
+            const v = venueById(card.getAttribute('data-venue'));
+            if (!v || v.status !== 'Available') { toast(`${v?.name || 'This venue'} is not open for booking right now.`, 'error'); return; }
+            chooseVenue(v.id);
+          };
+          card.addEventListener('click', choose);
+          card.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(e); } });
+        });
+        grid.querySelectorAll('[data-compare]').forEach((cb) => cb.addEventListener('change', () => {
+          const id = Number(cb.getAttribute('data-compare'));
+          if (cb.checked) {
+            if (state.compare.size >= 3) { cb.checked = false; toast('You can compare up to 3 venues.', 'info'); return; }
+            state.compare.add(id);
+          } else state.compare.delete(id);
+          $('compare-btn').disabled = state.compare.size < 2;
+          $('compare-btn').textContent = `Compare selected${state.compare.size ? ` (${state.compare.size})` : ''}`;
+        }));
       }
-      function checkCapacityLive() {
-        const cap = venueCapacityById.get(String(venueSel.value));
-        const n = Number(attendeesInput?.value);
-        const errEl = document.querySelector('.field-error[data-for="attendees"]');
-        if (cap != null && Number.isFinite(n) && n > cap) {
-          if (errEl) {
-            errEl.textContent = `Cannot proceed: ${n} attendees exceed this venue's capacity limit of ${cap}. Choose a larger venue or reduce the attendee count.`;
-            errEl.classList.remove('hidden');
-          }
-          capacityHint.classList.add('text-clay');
-          return false;
-        }
-        if (errEl && errEl.textContent.includes('capacity')) {
-          errEl.classList.add('hidden');
-          errEl.textContent = '';
-        }
-        capacityHint.classList.remove('text-clay');
-        return true;
+
+      function chooseVenue(id) {
+        state.venueId = String(id);
+        clearErrors('venueId');
+        state.schedule = { date: '', startTime: '', endTime: '', complete: false };
+        picker.setVenue(id);
+        updateCapacityHint();
+        renderVenues();
+        loadRequirementAvail();
+        renderSummary();
       }
-      venueSel.addEventListener('change', () => {
-        applyVenueCapacity();
-        checkCapacityLive();
+
+      $('compare-btn').addEventListener('click', () => {
+        const rows = [...state.compare].map(venueById).filter(Boolean);
+        const th = (t) => `<th>${t}</th>`;
+        const td = (f) => rows.map((v) => `<td>${f(v)}</td>`).join('');
+        openModal({
+          title: 'Compare venues', wide: true,
+          bodyHtml: `<div class="table-responsive"><table class="compare-table"><tr>${th('')}${rows.map((v) => th(escapeHtml(v.name))).join('')}</tr>
+            <tr>${th('Capacity')}${td((v) => v.capacity)}</tr>
+            <tr>${th('Location')}${td((v) => escapeHtml(v.location || '—'))}</tr>
+            <tr>${th('Status')}${td((v) => escapeHtml(v.status))}</tr>
+            <tr>${th('Facilities')}${td((v) => (v.facilities || []).map(escapeHtml).join(', ') || '—')}</tr>
+            <tr>${th('Free time, next 7 days')}${td((v) => (state.venueFree.get(v.id) == null ? '—' : state.venueFree.get(v.id) + ' h'))}</tr>
+            <tr>${th('Fits ' + (attendees() || 'your group'))}${td((v) => (!attendees() ? '—' : v.capacity >= attendees() ? 'Yes' : 'No'))}</tr>
+            <tr>${th('')}${td((v) => `<button type="button" class="btn btn-primary btn-sm" data-pick="${v.id}">Choose</button>`)}</tr></table></div>`,
+        });
+        document.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => { closeModal(); chooseVenue(b.getAttribute('data-pick')); }));
       });
-      attendeesInput?.addEventListener('input', checkCapacityLive);
-      applyVenueCapacity();
+      $('fit-only').addEventListener('change', renderVenues);
+      $('venue-sort').addEventListener('change', renderVenues);
 
+      async function loadVenues() {
+        try {
+          const data = await getVenues();
+          state.venues = (Array.isArray(data) ? data : data?.items || []).filter((v) => v.isActive !== false);
+        } catch (e) {
+          $('venue-grid').innerHTML = `<div class="notice error" style="grid-column:1/-1">Could not load venues: ${escapeHtml(e.message)}</div>`;
+          return;
+        }
+        renderVenues();
+        // How busy is each venue over the next 7 days? Real bookings only.
+        const from = new Date(); const to = new Date(); to.setDate(to.getDate() + 6);
+        const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        await Promise.all(state.venues.filter((v) => v.status === 'Available').map(async (v) => {
+          try {
+            const a = await getVenueAvailability(v.id, iso(from), iso(to));
+            state.venueFree.set(v.id, freeHoursInRange(a.config, a.days, a.blocks, iso(from), iso(to)));
+          } catch (_) { state.venueFree.set(v.id, null); }
+        }));
+        renderVenues();
+      }
 
-
-      const form = document.getElementById('booking-form');
-      const conflictAlert = document.getElementById('conflict-alert');
-      const conflictText = document.getElementById('conflict-text');
-
-      let onSelectionChange = () => {};
-      const calendar = mountBookingCalendar(document.getElementById('booking-calendar'), {
-        onChange: ({ date, startTime, endTime }) => {
-          form.date.value = date;
-          form.startTime.value = startTime;
-          form.endTime.value = endTime;
-          conflictAlert.classList.add('hidden');
-          onSelectionChange();
+      // ------------------------------------------------------------ schedule
+      const picker = mountAvailabilityPicker($('availability'), {
+        onChange: (sel) => {
+          state.schedule = sel;
+          clearErrors('date', 'startTime', 'endTime');
+          hideProblems();
+          renderSummary();
+          loadRequirementAvail();
         },
       });
-      venueSel.addEventListener('change', () => calendar.setVenue(venueSel.value));
 
-      // ── Additional requirements with live stock for the chosen venue / date / time ──
-      const reqBox = document.getElementById('requirements-box');
-      let reqOptions = [];
-      let reqAvail = null; // Map optionId -> { total, available, scope }
+      // ------------------------------------------------------------ requirements (equipment) with live stock
+      const reqBox = $('requirements-box');
       let reqSeq = 0;
-
       function renderReqs(announce = false) {
-        const prev = new Map([...reqBox.querySelectorAll('.req-check')].map((c) => [
-          c.value,
-          { checked: c.checked, qty: reqBox.querySelector(`.req-qty[data-id="${c.value}"]`)?.value },
-        ]));
+        const prev = new Map([...reqBox.querySelectorAll('.req-check')].map((c) => [c.value, { checked: c.checked, qty: reqBox.querySelector(`.req-qty[data-id="${c.value}"]`)?.value }]));
         const removed = [];
-        const hint = reqAvail
-          ? ''
-          : '<p class="text-xs text-muted sm:col-span-2">Pick a venue, date and time to see what equipment is available.</p>';
-        const items = reqOptions.map((o) => {
-          const a = reqAvail?.get(o.id);
+        const hint = state.reqAvail ? '' : '<p class="form-hint" style="grid-column:1/-1">Choose a venue and time to see what equipment is available.</p>';
+        const items = state.reqOptions.map((o) => {
+          const a = state.reqAvail?.get(o.id);
           const limited = !!a && a.total != null;
           const left = limited ? a.available : null;
           const out = limited && left <= 0;
@@ -355,197 +442,270 @@
           const checked = !!p?.checked && !out;
           const qty = Math.max(1, Math.min(Number(p?.qty) || 1, cap || 1));
           let note = '';
-          if (limited) note = out ? 'Unavailable at this time' : `${left} of ${a.total} available${a.scope === 'PerVenue' ? ' in this room' : ''}`;
+          if (limited) note = out ? 'Not available at this time' : `${left} of ${a.total} available${a.scope === 'PerVenue' ? ' in this venue' : ''}`;
           else if (o.totalStock != null) note = `${o.totalStock} in stock`;
           return `
-          <label class="flex items-center gap-2 rounded border border-rule px-3 py-2 text-sm ${out ? 'opacity-50' : ''}">
-            <input type="checkbox" class="req-check" value="${o.id}" ${checked ? 'checked' : ''} ${out ? 'disabled' : ''} />
-            <span class="flex-1">${escapeHtml(o.name)}${o.description ? `<span class="block text-xs text-muted">${escapeHtml(o.description)}</span>` : ''}${note ? `<span class="block text-xs ${out ? 'text-clay' : 'text-accent'}">${escapeHtml(note)}</span>` : ''}</span>
-            ${cap > 1 ? `<input type="number" min="1" max="${cap}" value="${qty}" data-id="${o.id}" class="req-qty w-16 rounded border border-rule px-2 py-1 text-sm" />` : ''}
-          </label>`;
+            <label class="check" style="border:1px solid var(--border);border-radius:var(--radius-sm);padding:8px 10px;${out ? 'opacity:.55' : ''}">
+              <input type="checkbox" class="req-check" value="${o.id}" ${checked ? 'checked' : ''} ${out ? 'disabled' : ''} />
+              <span style="flex:1;min-width:0"><b style="font-weight:600">${escapeHtml(o.name)}</b>
+                ${o.description ? `<span class="muted" style="display:block;font-size:.76rem">${escapeHtml(o.description)}</span>` : ''}
+                ${note ? `<span style="display:block;font-size:.76rem;color:${out ? 'var(--danger)' : 'var(--blue-600)'}">${escapeHtml(note)}</span>` : ''}</span>
+              ${cap > 1 ? `<input type="number" min="1" max="${cap}" value="${qty}" data-id="${o.id}" class="form-control req-qty" style="width:64px;height:30px" aria-label="Quantity for ${escapeHtml(o.name)}" />` : ''}
+            </label>`;
         });
-        reqBox.innerHTML = hint + (items.join('') || '<p class="text-sm text-muted">No options configured.</p>');
-        reqBox.querySelectorAll('.req-qty').forEach((i) => i.addEventListener('change', () => {
-          const max = Number(i.max);
-          i.value = Math.max(1, Math.min(Number(i.value) || 1, max));
-        }));
-        if (removed.length) {
-          toast(`${removed.join(', ')} ${removed.length > 1 ? 'are' : 'is'} not available for that time and was unselected.`, 'error');
-        }
+        reqBox.innerHTML = hint + (items.join('') || '<p class="muted">No equipment options are configured.</p>');
+        reqBox.querySelectorAll('.req-qty').forEach((i) => i.addEventListener('change', () => { i.value = Math.max(1, Math.min(Number(i.value) || 1, Number(i.max))); renderSummary(); }));
+        reqBox.querySelectorAll('.req-check').forEach((c) => c.addEventListener('change', renderSummary));
+        if (removed.length) toast(`${removed.join(', ')} ${removed.length > 1 ? 'are' : 'is'} not available for that time and was unselected.`, 'error');
       }
-
-      async function loadAvail() {
-        const q = { venueId: form.venueId.value, date: form.date.value, startTime: form.startTime.value, endTime: form.endTime.value };
+      async function loadReqAvailNow() {
+        const s = state.schedule;
         const seq = ++reqSeq;
-        if (!q.venueId || !q.date || !q.startTime || !q.endTime) {
-          reqAvail = null;
-          renderReqs();
-          return;
-        }
+        if (!state.venueId || !s.date || !s.startTime || !s.endTime) { state.reqAvail = null; renderReqs(); return; }
         try {
-          const list = await getRequirementAvailability(q);
-          if (seq !== reqSeq) return; // a newer request superseded this one
-          reqAvail = new Map(list.map((a) => [a.optionId, a]));
-        } catch {
+          const list = await getRequirementAvailability({ venueId: state.venueId, date: s.date, startTime: s.startTime, endTime: s.endTime });
           if (seq !== reqSeq) return;
-          reqAvail = null;
-        }
+          state.reqAvail = new Map(list.map((a) => [a.optionId, a]));
+        } catch { if (seq !== reqSeq) return; state.reqAvail = null; }
         renderReqs(true);
       }
-      const scheduleAvail = debounce(loadAvail, 250);
-      onSelectionChange = () => {
-        if (form.venueId.value && form.date.value && form.startTime.value && form.endTime.value) scheduleAvail();
-        else loadAvail();
-      };
+      const loadRequirementAvail = debounce(loadReqAvailNow, 250);
+      try { state.reqOptions = await getRequirementOptions(); renderReqs(); } catch { reqBox.innerHTML = '<p class="muted">Equipment options are unavailable.</p>'; }
 
-      try {
-        reqOptions = await getRequirementOptions();
-        renderReqs();
-      } catch {
-        reqBox.innerHTML = '<p class="text-sm text-muted">Options unavailable.</p>';
+      // ------------------------------------------------------------ summary + review
+      const dash = '<span class="v empty">Not set</span>';
+      function selectedReqs() {
+        return [...reqBox.querySelectorAll('.req-check:checked')].map((c) => {
+          const o = state.reqOptions.find((x) => String(x.id) === c.value);
+          const qty = Number(reqBox.querySelector(`.req-qty[data-id="${c.value}"]`)?.value || 1);
+          return { optionId: Number(c.value), quantity: qty, name: o?.name || '' };
+        });
       }
+      function renderSummary() {
+        const v = venue(); const s = state.schedule; const n = attendees();
+        const row = (k, x) => `<div class="sum-row"><span class="k">${k}</span>${x ? `<span class="v">${x}</span>` : dash}</div>`;
+        $('summary').innerHTML =
+          row('Event', escapeHtml(val('title'))) +
+          row('Category', escapeHtml(val('eventType'))) +
+          row('Attendees', n ? String(n) : '') +
+          row('Venue', v ? escapeHtml(v.name) : '') +
+          row('Date', s.date ? escapeHtml(formatDate(s.date)) : '') +
+          row('Time', s.complete ? `${escapeHtml(formatTime(s.startTime))} – ${escapeHtml(formatTime(s.endTime))}` : '') +
+          row('Duration', s.complete ? escapeHtml(fmtDuration(toMin(s.endTime) - toMin(s.startTime))) : '') +
+          `<div class="notice info" style="margin-top:10px;font-size:.78rem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg><div><b>What happens next</b><br>${escapeHtml(approvalPath())}</div></div>`;
+        if (state.step === 5) renderReview();
+      }
+      function renderReview() {
+        const v = venue(); const s = state.schedule;
+        const reqs = selectedReqs();
+        const block = (title, step, body) => `<div class="review-block"><div class="rb-head"><span>${title}</span><button type="button" class="btn btn-ghost btn-sm" data-edit="${step}">Edit</button></div><div class="rb-body">${body}</div></div>`;
+        const kv = (k, x) => `<div><div class="k">${k}</div><div class="v">${x || '<span class="muted">—</span>'}</div></div>`;
+        $('review').innerHTML =
+          block('Event', 1, `<div class="kv-2">${kv('Title', escapeHtml(val('title')))}${kv('Category', escapeHtml(val('eventType')))}${kv('Attendees', attendees() || '')}${kv('Department', escapeHtml(state.dept.name))}<div style="grid-column:1/-1">${kv('Purpose', escapeHtml(val('purpose')))}</div></div>`) +
+          block('Venue', 2, `<div class="kv-2">${kv('Venue', v ? escapeHtml(v.name) : '')}${kv('Capacity', v ? v.capacity : '')}${kv('Location', escapeHtml(v?.location || ''))}${kv('Facilities', (v?.facilities || []).map(escapeHtml).join(', '))}</div>`) +
+          block('Schedule', 3, `<div class="kv-2">${kv('Date', s.date ? escapeHtml(formatDate(s.date)) : '')}${kv('Time', s.complete ? `${escapeHtml(formatTime(s.startTime))} – ${escapeHtml(formatTime(s.endTime))} (${escapeHtml(fmtDuration(toMin(s.endTime) - toMin(s.startTime)))})` : '')}</div>`) +
+          block('Additional', 4, `<div class="kv-2">${kv('Equipment', reqs.map((r) => `${escapeHtml(r.name)}${r.quantity > 1 ? ' × ' + r.quantity : ''}`).join(', '))}${kv('Remarks', escapeHtml(val('additionalRequirements')))}</div>`) +
+          block('Requester', 1, `<div class="kv-2">${kv('Name', escapeHtml(me?.name || ''))}${kv('Email', escapeHtml(me?.email || ''))}${kv('Role', escapeHtml(me?.role === 'ReviewingOfficer' ? 'Reviewing Officer' : me?.role || ''))}${kv('Approval route', escapeHtml(approvalPath()))}</div>`);
+        $('review').querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => goTo(Number(b.getAttribute('data-edit')))));
+      }
+      form.addEventListener('input', debounce(renderSummary, 120));
+      form.addEventListener('change', () => { updateCapacityHint(); renderVenues(); renderSummary(); });
 
-      function showConfirmation(b, f) {
-        const ref = b?.ref || '(reference pending)';
-        const next = {
-          'Pending Manager Validation': 'Next: your department manager validates the request, then the Reviewing Officer makes the final decision. You will get a notification at each step.',
-          'Pending HR Decision': 'Next: the Reviewing Officer reviews your request and makes the final decision. You will get a notification.',
-          Approved: 'This booking is already approved. The venue is reserved for you.',
-        }[b?.status] || 'You can follow its progress under My requests.';
-        const row = (k, v) => `<dt class="text-muted">${k}</dt><dd class="font-medium">${escapeHtml(String(v ?? '—'))}</dd>`;
-        document.getElementById('success-details').innerHTML =
-          row('Reference', ref) +
-          row('Venue', b?.venueName) +
-          row('Date', b?.date ? formatDate(b.date) : f.date) +
-          row('Time', `${formatTime(b?.startTime || f.startTime)} – ${formatTime(b?.endTime || f.endTime)}`) +
-          row('Status', b?.status);
-        document.getElementById('success-next').textContent = next;
-        if (b?.id) document.getElementById('success-view').href = `booking-details.html?id=${encodeURIComponent(b.id)}`;
-        form.classList.add('hidden');
-        document.getElementById('submit-success').classList.remove('hidden');
-        toast(`Request ${ref} submitted successfully.`, 'success');
+      // ------------------------------------------------------------ validation + navigation
+      function clearErrors(...keys) {
+        const list = keys.length ? keys : [...document.querySelectorAll('.form-error[data-for]')].map((e) => e.getAttribute('data-for'));
+        list.forEach((k) => {
+          const el = document.querySelector(`.form-error[data-for="${k}"]`);
+          if (el) { el.classList.add('hidden'); el.textContent = ''; }
+          form.elements[k]?.classList?.remove('is-invalid');
+        });
+      }
+      function showErrors(errors) {
+        Object.entries(errors).forEach(([k, m]) => {
+          const el = document.querySelector(`.form-error[data-for="${k}"]`);
+          if (el) { el.textContent = m; el.classList.remove('hidden'); }
+          form.elements[k]?.classList?.add('is-invalid');
+        });
+      }
+      function hideProblems() { $('conflict-alert').classList.add('hidden'); }
+      function collect() {
+        const s = state.schedule;
+        const v = venue();
+        return {
+          venueId: state.venueId,
+          date: s.date, startTime: s.startTime, endTime: s.endTime,
+          title: val('title'), purpose: val('purpose'), eventType: val('eventType'), attendees: val('attendees'),
+          venueCapacity: v?.capacity ?? null,
+          departmentId: val('departmentId') || undefined,
+          departmentManagerId: val('departmentManagerId') || undefined,
+          additionalRequirements: val('additionalRequirements'),
+          requirements: selectedReqs().map(({ optionId, quantity }) => ({ optionId, quantity })),
+        };
+      }
+      function validateStep(step) {
+        const all = validateBookingForm(collect());
+        const mine = {};
+        Object.entries(all).forEach(([k, m]) => { if (FIELD_STEP[k] === step) mine[k] = m; });
+        if (step === 1 && !val('title')) mine.title = 'Event title is required.';
+        if (step === 2) {
+          const v = venue();
+          delete mine.venueId;
+          if (!v) mine.venueId = 'Choose a venue to continue.';
+          else if (v.status !== 'Available') mine.venueId = `${v.name} is not open for booking right now.`;
+          else if (attendees() && attendees() > v.capacity) mine.venueId = `${v.name} holds ${v.capacity} people, which is fewer than ${attendees()}. Choose a larger venue.`;
+        }
+        if (step === 3) {
+          delete mine.date; delete mine.startTime; delete mine.endTime;
+          if (!state.schedule.date) mine.date = 'Pick a date.';
+          else if (!state.schedule.complete) mine.startTime = 'Pick a start and end time from the available slots.';
+        }
+        return mine;
+      }
+      function goTo(step) {
+        state.step = step;
+        state.maxStep = Math.max(state.maxStep, step);
+        document.querySelectorAll('.wiz-section').forEach((s) => s.classList.toggle('hidden', Number(s.dataset.step) !== step));
+        $('btn-back').style.visibility = step === 1 ? 'hidden' : 'visible';
+        $('btn-next').classList.toggle('hidden', step === 5);
+        $('btn-submit').classList.toggle('hidden', step !== 5);
+        $('schedule-lead').textContent = venue()
+          ? `Availability for ${venue().name}. Pick a date, then a start and end time from the free slots.`
+          : 'Choose a venue in the previous step first.';
+        renderSteps();
+        renderSummary();
+        if (step === 4) loadReqAvailNow();
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
-
-      const conflictTitle = document.getElementById('conflict-title');
-      const conflictList = document.getElementById('conflict-list');
-      const submitBtnLabel = document.getElementById('submit-btn-label');
-
-      function clearFormErrors() {
-        document.querySelectorAll('.field-error').forEach((el) => {
-          el.classList.add('hidden');
-          el.textContent = '';
-        });
-        conflictAlert.classList.add('hidden');
-        if (conflictList) conflictList.innerHTML = '';
-        if (conflictTitle) conflictTitle.textContent = 'Unable to submit this request';
-        if (conflictText) conflictText.textContent = 'Please fix the problems listed below and try again.';
-      }
-
-      function showFormProblems(title, message, fieldErrors = {}) {
-        const entries = Object.entries(fieldErrors || {}).filter(([, msg]) => msg);
-        for (const [k, msg] of entries) {
-          const el = document.querySelector(`.field-error[data-for="${k}"]`);
-          if (el) {
-            el.textContent = msg;
-            el.classList.remove('hidden');
+      function renderSteps() {
+        $('wiz-steps').innerHTML = STEPS.map((s) => {
+          const cls = s.n === state.step ? 'is-current' : s.n < state.step ? 'is-done' : '';
+          return `<li><button type="button" class="${cls}" data-go="${s.n}" ${s.n > state.maxStep ? 'disabled' : ''} ${s.n === state.step ? 'aria-current="step"' : ''}>
+            <span class="n">${s.n < state.step ? '✓' : s.n}</span><span class="t">${s.t}</span></button></li>`;
+        }).join('');
+        $('wiz-steps').querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => {
+          const target = Number(b.getAttribute('data-go'));
+          // Going forward past the current step requires every step in between to be valid.
+          if (target > state.step) {
+            for (let s = state.step; s < target; s++) {
+              const errs = validateStep(s);
+              if (Object.keys(errs).length) { clearErrors(); showErrors(errs); toast('Complete this section first.', 'error'); return; }
+            }
           }
-        }
-        if (conflictTitle) conflictTitle.textContent = title || 'Unable to submit this request';
-        if (conflictText) {
-          conflictText.textContent = message || (entries.length
-            ? 'Please fix the highlighted fields and try again.'
-            : 'Something went wrong. Please review your details.');
-        }
-        if (conflictList) {
-          conflictList.innerHTML = entries.map(([, msg]) => `<li>${escapeHtml(String(msg))}</li>`).join('');
-        }
-        conflictAlert.classList.remove('hidden');
-        conflictAlert.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        // Focus first invalid field
-        const firstKey = entries[0]?.[0];
-        if (firstKey) {
-          const input = form.querySelector(`[name="${firstKey}"], #${firstKey}`);
-          if (input && typeof input.focus === 'function') {
-            try { input.focus({ preventScroll: true }); } catch (_) { input.focus(); }
-          }
-        }
-        toast(message || title || 'Please fix the form errors.', 'error');
+          goTo(target);
+        }));
       }
-
-      form.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        clearFormErrors();
-
-        const fields = {
-          venueId: form.venueId.value,
-          date: form.date.value,
-          startTime: form.startTime.value,
-          endTime: form.endTime.value,
-          purpose: form.purpose.value.trim(),
-          eventType: form.eventType.value,
-          attendees: form.attendees.value,
-          venueCapacity: venueCapacityById.get(String(form.venueId.value)) ?? null,
-          departmentId: form.departmentId.value || undefined,
-          departmentManagerId: form.departmentManagerId.value || undefined,
-          additionalRequirements: form.additionalRequirements.value.trim(),
-          requirements: [...document.querySelectorAll('#requirements-box .req-check:checked')].map((c) => ({
-            optionId: Number(c.value),
-            quantity: Number(document.querySelector(`#requirements-box .req-qty[data-id="${c.value}"]`)?.value || 1),
-          })),
-        };
-
-        const errors = validateBookingForm(fields);
-        if (Object.keys(errors).length) {
-          showFormProblems(
-            'Some required details are missing or invalid',
-            'Please complete the highlighted fields before submitting.',
-            errors
-          );
+      $('btn-back').addEventListener('click', () => goTo(Math.max(1, state.step - 1)));
+      $('btn-next').addEventListener('click', () => {
+        clearErrors();
+        const errs = validateStep(state.step);
+        if (Object.keys(errs).length) {
+          showErrors(errs);
+          toast('Please fix the highlighted fields.', 'error');
+          form.querySelector('.is-invalid')?.focus?.();
           return;
         }
+        goTo(state.step + 1);
+      });
 
-        const btn = document.getElementById('submit-btn');
-        btn.disabled = true;
-        if (submitBtnLabel) submitBtnLabel.textContent = 'Submitting…';
-        else btn.textContent = 'Submitting…';
+      // ------------------------------------------------------------ submit
+      function showProblems(title, message, fieldErrors = {}) {
+        const entries = Object.entries(fieldErrors || {}).filter(([, m]) => m);
+        $('conflict-title').textContent = title || 'Unable to submit this request';
+        $('conflict-text').textContent = message || '';
+        $('conflict-list').innerHTML = entries.map(([, m]) => `<li>${escapeHtml(String(m))}</li>`).join('');
+        $('conflict-alert').classList.remove('hidden');
+        $('conflict-alert').scrollIntoView({ behavior: 'smooth', block: 'center' });
+        toast(message || title, 'error');
+      }
+      function showConfirmation(b, f) {
+        const next = {
+          'Pending Manager Validation': 'Next: your department manager validates the request, then a Reviewing Officer makes the final decision. You will be notified at each step.',
+          'Pending HR Decision': 'Next: a Reviewing Officer reviews your request and makes the final decision. You will be notified.',
+        }[b?.status] || 'You can follow its progress under My bookings.';
+        const row = (k, x) => `<dt>${k}</dt><dd>${escapeHtml(String(x ?? '—'))}</dd>`;
+        $('success-details').innerHTML = row('Reference', b?.ref || '(pending)') + row('Event', f.title) + row('Venue', b?.venueName || venue()?.name) +
+          row('Date', b?.date ? formatDate(b.date) : f.date) + row('Time', `${formatTime(b?.startTime || f.startTime)} – ${formatTime(b?.endTime || f.endTime)}`) + row('Status', b?.status);
+        $('success-next').textContent = next;
+        if (b?.id) $('success-view').href = `booking-details.html?id=${encodeURIComponent(b.id)}`;
+        $('wiz').classList.add('hidden');
+        $('submit-success').classList.remove('hidden');
+        toast(`Request ${b?.ref || ''} submitted.`, 'success');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (state.submitting || state.step !== 5) return;
+        clearErrors(); hideProblems();
+        const fields = collect();
+        // Final gate: every section must be valid before anything is sent.
+        const errors = validateBookingForm(fields);
+        if (!fields.title) errors.title = 'Event title is required.';
+        if (Object.keys(errors).length) {
+          const first = Math.min(...Object.keys(errors).map((k) => FIELD_STEP[k] || 1));
+          goTo(first); showErrors(errors); toast('Some required details are missing or invalid.', 'error');
+          return;
+        }
+        state.submitting = true;
+        $('btn-submit').disabled = true;
+        $('submit-label').textContent = 'Submitting…';
         let saved = false;
         try {
           const booking = await createBooking(fields);
           saved = true;
           showConfirmation(booking, fields);
         } catch (err) {
-          const fieldErrors = err.errors && typeof err.errors === 'object' ? err.errors : {};
-          // Map generic keys the API might use
+          const fieldErrors = err.errors && typeof err.errors === 'object' ? { ...err.errors } : {};
+          const msg = String(err.message || '').toLowerCase();
           if (!Object.keys(fieldErrors).length && err.message) {
-            const msg = String(err.message).toLowerCase();
             if (msg.includes('capacit') || msg.includes('attendee')) fieldErrors.attendees = err.message;
+            else if (msg.includes('date') || msg.includes('lead') || msg.includes('notice')) fieldErrors.date = err.message;
+            else if (msg.includes('time') || msg.includes('duration') || msg.includes('hours') || msg.includes('booked') || msg.includes('conflict')) fieldErrors.startTime = err.message;
             else if (msg.includes('venue')) fieldErrors.venueId = err.message;
-            else if (msg.includes('date') || msg.includes('lead')) fieldErrors.date = err.message;
-            else if (msg.includes('time') || msg.includes('duration') || msg.includes('hours')) {
-              fieldErrors.startTime = err.message;
-            } else if (msg.includes('purpose')) fieldErrors.purpose = err.message;
-            else if (msg.includes('conflict') || msg.includes('already booked') || msg.includes('overlap')) {
-              /* keep as summary only */
+          }
+          const title = err.status === 409 ? 'This slot is no longer available' : err.status === 422 ? 'Cannot proceed with this booking' : 'Could not submit the request';
+          // Refresh availability so the person sees what changed, and send them to the section that needs fixing.
+          try { await picker.refresh(); } catch (_) { /* best effort */ }
+          const target = Math.min(...[...Object.keys(fieldErrors).map((k) => FIELD_STEP[k]).filter(Boolean), err.status === 409 ? 3 : 5]);
+          if (target !== 5) goTo(target);
+          showErrors(fieldErrors);
+          showProblems(title, err.message || 'Please review your details and try again.', {});
+        } finally {
+          state.submitting = false;
+          if (!saved) { $('btn-submit').disabled = false; $('submit-label').textContent = 'Submit booking request'; }
+        }
+      });
+
+      // ------------------------------------------------------------ prefill (rebook / deep links)
+      async function prefill() {
+        try {
+          if (q.from) {
+            const src = await getBooking(q.from);
+            if (src) {
+              form.elements.title.value = src.title || '';
+              form.elements.purpose.value = src.purpose || '';
+              form.elements.eventType.value = src.eventType || '';
+              form.elements.attendees.value = src.attendees || '';
+              form.elements.additionalRequirements.value = src.additionalRequirements || '';
+              if (!q.venueId && src.venueId) q.venueId = String(src.venueId);
+              toast('Details copied from your earlier booking. Choose a new date and time.', 'info');
             }
           }
-          const title = err.status === 409
-            ? 'This slot is not available'
-            : err.status === 422
-              ? 'Cannot proceed with this booking'
-              : 'Could not submit the request';
-          showFormProblems(title, err.message || 'Please review your details and try again.', fieldErrors);
-          try {
-            await calendar.refresh();
-            await loadAvail();
-          } catch (_) {}
-        } finally {
-          if (!saved) {
-            btn.disabled = false;
-            if (submitBtnLabel) submitBtnLabel.textContent = 'Submit request';
-            else btn.textContent = 'Submit request';
-          }
+        } catch (_) { /* optional convenience */ }
+        if (q.venueId && venueById(q.venueId)?.status === 'Available') {
+          chooseVenue(q.venueId);
+          if (q.date) await picker.select({ date: q.date, startTime: q.start, endTime: q.end });
         }
+      }
+
+      renderSteps();
+      goTo(1);
+      await resolveDepartment();
+      await loadVenues();
+      await prefill();
+      renderSummary();
+      window.addEventListener('beforeunload', (e) => {
+        if (!$('submit-success').classList.contains('hidden')) return;
+        if (val('title') || val('purpose')) { e.preventDefault(); e.returnValue = ''; }
       });
     };
   </script>

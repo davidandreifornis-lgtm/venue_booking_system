@@ -5,268 +5,333 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Booking Details — Venue Booking</title>
   <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="../assets/css/tokens.css" />
-  <link rel="stylesheet" href="../assets/css/shell.css" />
-  <link rel="stylesheet" href="../assets/css/components.css" />
-  <link rel="stylesheet" href="../assets/css/tokens.css" />
-  <link rel="stylesheet" href="../assets/css/shell.css" />
-  <link rel="stylesheet" href="../assets/css/components.css" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700;9..144,800;9..144,900&family=Inter+Tight:wght@400;500;700&display=swap" rel="stylesheet" />
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          fontFamily: {
-            display: ['Fraunces', 'Georgia', 'serif'],
-            sans: ['"Inter Tight"', 'system-ui', 'sans-serif'],
-          },
-          colors: {
-            paper: '#faf8f5',
-            ink: '#1a1815',
-            muted: '#6b6560',
-            rule: '#e8e4dd',
-            accent: '#3d6b66',
-            'accent-soft': '#e6efee',
-            clay: '#b5623f',
-          },
-          borderRadius: { DEFAULT: '4px', sm: '2px' },
-          boxShadow: {
-            card: '0 1px 0 rgba(0,0,0,0.03), 0 8px 24px -16px rgba(0,0,0,0.14)',
-          },
-        },
-      },
-    };
-  </script>
-  <style>
-    body::before {
-      content: '';
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      z-index: 9999;
-      opacity: 0.03;
-      background-image: url('../assets/noise.svg');
-      background-repeat: repeat;
-    }
-  </style>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../assets/css/tokens.css" />
+  <link rel="stylesheet" href="../assets/css/shell.css" />
+  <link rel="stylesheet" href="../assets/css/components.css" />
 </head>
-<body class="bg-paper text-ink font-sans antialiased" data-page-title="Booking Details">
+<body data-page-title="Booking Details">
   <div id="app">
+    <div class="crumbs"><a href="#" id="back-link">← Back</a></div>
     <div id="detail-root">
-      <div class="flex items-center justify-center py-20 text-muted text-sm">Loading…</div>
+      <div class="loading-row"><span class="spinner"></span> Loading booking…</div>
     </div>
   </div>
 
   <script type="module">
     import '../js/app.js';
-    import { getBooking, getVenues, validateBooking, approveBooking, declineBooking, rescheduleBooking, requestRevision, respondReschedule, resubmitBooking, emergencyOverride, getCompeting, getBookingQueue, expandRecurrence } from '../js/api.js';
-    import { session } from '../js/auth.js';
-    import { parseQuery, formatDate, formatTime, formatDateTime, formatSchedule, formatDuration, escapeHtml } from '../js/utils.js';
+    import { getBooking, getVenues, validateBooking, approveBooking, declineBooking, rescheduleBooking, requestRevision, respondReschedule, resubmitBooking, cancelBooking, emergencyOverride, getCompeting, getBookingQueue, expandRecurrence } from '../js/api.js';
+    import { session, role } from '../js/auth.js';
+    import { parseQuery, formatDate, formatTime, formatDateTime, formatDuration, escapeHtml } from '../js/utils.js';
     import { statusBadge } from '../components/status-badge.js';
-    import { timeline } from '../components/timeline.js';
+    import { timeline, approvalProgress, rescheduleHistory } from '../components/timeline.js';
     import { emptyState } from '../components/empty-state.js';
     import { openModal, closeModal, confirm } from '../components/modal.js';
     import { toast, flash } from '../components/toast.js';
+    import { mountAvailabilityPicker } from '../components/availability-picker.js';
+
+    const h = escapeHtml;
+    const kv = (k, v, span = false) => `<div${span ? ' style="grid-column:1/-1"' : ''}><div class="k">${h(k)}</div><div class="v">${v == null || v === '' ? '<span class="muted">—</span>' : v}</div></div>`;
+    const panel = (title, body, extra = '') => `<section class="panel"><div class="panel-head"><h2>${h(title)}</h2>${extra}</div><div class="panel-body">${body}</div></section>`;
+    const cancelBtn = '<button type="button" data-cancel class="btn btn-outline">Cancel</button>';
+    const field = (label, inner, hint = '') => `<label style="display:block;margin-top:12px"><span class="form-label">${label}</span>${inner}${hint ? `<span class="form-hint">${hint}</span>` : ''}</label>`;
 
     window.__pageInit = async function () {
       const { id } = parseQuery();
       const root = document.getElementById('detail-root');
 
+      // Back link: return to the list the person came from, else the right list for their role.
+      document.getElementById('back-link').addEventListener('click', (e) => {
+        e.preventDefault();
+        const ref = document.referrer || '';
+        if (ref.includes('/pages/') && !ref.includes('booking-form')) history.back();
+        else window.location.href = role() === 'Employee' || role() === 'Manager' ? 'my-requests.html' : 'all-bookings.html';
+      });
+
       if (!id) {
-        root.innerHTML = emptyState({ title: 'No booking requests found.', hint: 'Missing request id in the URL.' });
+        root.innerHTML = emptyState({ title: 'No booking selected', hint: 'The link is missing a booking reference.' });
         return;
       }
 
       let booking;
       try {
         booking = await getBooking(id);
-        if (!booking || typeof booking !== 'object') {
-          throw new Error('Booking data was not returned by the server.');
-        }
+        if (!booking || typeof booking !== 'object') throw new Error('Booking data was not returned by the server.');
       } catch (err) {
         console.error('[booking-details] getBooking failed', err);
         const status = err?.status;
+        let title = 'Unable to load booking';
         let hint = err?.message || 'Unable to load this request.';
-        if (status === 403) hint = 'You do not have permission to view this booking.';
-        else if (status === 404) hint = 'This booking was not found.';
-        else if (status === 0) hint = 'Cannot reach the server. Check the API URL and that the backend is running.';
-        else if (status >= 500) hint = 'Server error while loading the booking. Check PHP / SQL Server logs.';
-        root.innerHTML = emptyState({
-          title: 'Unable to load booking',
-          hint,
-        });
+        if (status === 403) { title = 'No permission'; hint = 'You do not have permission to view this booking.'; }
+        else if (status === 404) { title = 'Booking not found'; hint = 'This booking does not exist or was removed.'; }
+        else if (status === 0) { title = 'Server unreachable'; hint = 'Cannot reach the server. Check your connection and that the backend is running.'; }
+        else if (status >= 500) { title = 'Server error'; hint = 'The server had a problem loading this booking. Check the PHP / SQL Server logs.'; }
+        root.innerHTML = emptyState({ title, hint, actionLabel: 'Back to bookings', actionHref: role() === 'Employee' || role() === 'Manager' ? 'my-requests.html' : 'all-bookings.html' });
         toast(hint, 'error');
         return;
       }
 
-      // Everything below is also protected so a render bug cannot leave "Loading…" forever.
+      // Everything below is also protected so a render bug can never leave the page loading forever.
       try {
+        const sess = session();
+        // The backend decides what this user may do (independent final review, own-booking rules, department
+        // scope). The page only renders what it is told, so the two can never disagree.
+        const a = booking.actions || {};
+        const isOwner = a.isOwner ?? (Number(sess?.id) === Number(booking.requesterId));
+        const title = booking.title || booking.purpose || 'Booking request';
+        const reqs = Array.isArray(booking.requirements) ? booking.requirements : [];
+        const proposal = booking.status === 'Reschedule Proposed' && booking.proposedDate;
 
-      const sess = session();
-      // The backend decides what this user may do with this booking (independent final review, own-booking
-      // rules, department scope). The page only renders what it is told, so the two can never disagree.
-      const a = booking.actions || {};
-      const isOwner = a.isOwner ?? (Number(sess?.id) === Number(booking.requesterId));
-      const canManagerAct = !!a.canValidate;
-      const canHrAct = !!a.canDecide;
-      const ownerCanAct = !!(a.canRespondReschedule || a.canRevise);
-      const canOverride = !!a.canOverride && booking.phase !== 'done';
-      const showActions = canHrAct || canManagerAct || ownerCanAct || canOverride;
-      let queueHtml = '';
-      if (a.noIndependentReviewer) {
-        queueHtml += `<div class="mb-4 rounded-sm border border-clay/40 bg-clay/5 px-3 py-2 text-sm text-clay">No independent Reviewing Officer is currently available to decide this request${isOwner ? ' (you cannot decide your own booking)' : ''}. An Administrator needs to activate another Reviewing Officer.</div>`;
-      } else if (isOwner && ['Pending HR Decision', 'Manager Validated'].includes(booking.status)) {
-        queueHtml += `<div class="mb-4 rounded-sm border border-rule bg-accent-soft/30 px-3 py-2 text-sm">This request is waiting for an independent Reviewing Officer's decision. You cannot approve or decline your own booking.</div>`;
-      }
-      if (['Pending HR Decision', 'Manager Validated', 'Pending Manager Validation'].includes(booking.status)) {
-        try {
-          const q = await getBookingQueue(id);
-          if (q && (q.position != null || q.ahead != null)) {
-            const pos = q.position ?? q.ahead ?? '—';
-            const total = q.total ?? q.waiting ?? null;
-            queueHtml += `<div class="mb-4 rounded-sm border border-rule bg-accent-soft/30 px-3 py-2 text-sm">Queue position for this slot/stage: <strong>${escapeHtml(String(pos))}</strong>${total != null ? ' of ' + escapeHtml(String(total)) : ''}.</div>`;
+        // ---------- notices
+        let notices = '';
+        if (a.noIndependentReviewer) {
+          notices += `<div class="notice error" style="margin-bottom:12px" role="alert"><div>No independent Reviewing Officer is currently available to decide this request${isOwner ? ' (you cannot decide your own booking)' : ''}. An Administrator needs to activate another Reviewing Officer.</div></div>`;
+        } else if (isOwner && ['Pending HR Decision', 'Manager Validated'].includes(booking.status)) {
+          notices += '<div class="notice info" style="margin-bottom:12px"><div>This request is waiting for an independent Reviewing Officer. You cannot approve or decline your own booking.</div></div>';
+        }
+        if (['Pending HR Decision', 'Manager Validated', 'Pending Manager Validation'].includes(booking.status)) {
+          try {
+            const q = await getBookingQueue(id);
+            if (q && (q.position != null || q.ahead != null)) {
+              const pos = q.position ?? q.ahead ?? '—';
+              const total = q.total ?? q.waiting ?? null;
+              notices += `<div class="notice info" style="margin-bottom:12px"><div>Queue position for this time slot: <b>${h(String(pos))}</b>${total != null ? ' of ' + h(String(total)) : ''}.</div></div>`;
+            }
+          } catch (_) { /* optional */ }
+        }
+        if (booking.status === 'Revision Requested' && isOwner) {
+          notices += `<div class="notice warn" style="margin-bottom:12px"><div><b>Revision requested.</b> ${h(booking.managerNotes || booking.hrNotes || '')} Edit the request and resubmit it.</div></div>`;
+        }
+
+        // ---------- pending action text (right panel)
+        const pendingAction = (() => {
+          switch (booking.status) {
+            case 'Pending Manager Validation': return `Waiting for ${booking.departmentManager ? h(booking.departmentManager) : 'the department manager'} to validate.`;
+            case 'Pending HR Decision':
+            case 'Manager Validated': return a.noIndependentReviewer ? 'No independent Reviewing Officer is available.' : 'Waiting for a Reviewing Officer to make the final decision.';
+            case 'Reschedule Proposed': return 'Waiting for the requester to accept or decline the new schedule.';
+            case 'Revision Requested': return 'Waiting for the requester to revise and resubmit.';
+            case 'Approved': case 'Rescheduled': return booking.phase === 'live' ? 'The event is in progress.' : booking.phase === 'done' ? 'The event has taken place.' : 'Confirmed. No action needed.';
+            default: return 'No further action is needed.';
           }
-        } catch (_) { /* optional */ }
-      }
+        })();
+        const yourActions = [
+          a.canValidate && 'validate or reject this request',
+          a.canDecide && 'approve, decline or propose a new schedule',
+          a.canRespondReschedule && 'accept or decline the proposed schedule',
+          a.canRevise && 'edit and resubmit',
+          a.canCancel && 'cancel the booking',
+        ].filter(Boolean);
 
-      const finalLabel = 'Reviewing Officer';
+        const reviewer = booking.decidedBy
+          ? `${h(booking.decidedBy)}${booking.decidedAt ? `<span class="muted"> · ${h(formatDateTime(booking.decidedAt))}</span>` : ''}`
+          : ['Pending HR Decision', 'Manager Validated'].includes(booking.status) ? 'Any independent Reviewing Officer' : null;
 
-      const dl = (label, value) => `
-        <div class="py-3 border-b border-rule">
-          <dt class="text-[11px] uppercase tracking-[0.08em] text-muted">${escapeHtml(label)}</dt>
-          <dd class="mt-1 text-sm text-ink">${value ?? '—'}</dd>
-        </div>`;
-
-      root.innerHTML = `
-        <div class="grid grid-cols-1 lg:grid-cols-5 gap-8 lg:gap-12">
-          <div class="lg:col-span-3">
-            <div class="flex items-start justify-between gap-4 mb-6">
-              <div class="min-w-0">
-                <p class="text-xs text-muted tracking-wide">${escapeHtml(booking.ref || booking.id || '')}</p>
-                <h2 class="font-display text-xl sm:text-2xl font-medium tracking-[-0.02em] mt-1">
-                  ${escapeHtml(formatSchedule(booking.date, booking.startTime, booking.endTime))}
-                </h2>
+        root.innerHTML = `
+          <header class="detail-head">
+            <div class="row">
+              <div style="min-width:0">
+                <div class="ref">${h(booking.ref || booking.id || '')}</div>
+                <h1>${h(title)}</h1>
+                <div class="meta">
+                  <span>${statusBadge(booking)}</span>
+                  <span>Submitted ${h(formatDateTime(booking.createdAt))} by <b>${h(booking.requesterName || '—')}</b></span>
+                  <span>${h(booking.venueName || '—')} · ${h(formatDate(booking.date))} · ${h(formatTime(booking.startTime))} – ${h(formatTime(booking.endTime))}</span>
+                </div>
               </div>
-              <div class="shrink-0">${statusBadge(booking)}</div>
+              <div class="action-bar" id="action-bar"></div>
             </div>
-            ${queueHtml}
+          </header>
+          ${notices}
+          <div class="detail-layout">
+            <div class="stack">
+              ${panel('Event information', `<div class="kv-2">${kv('Event title', h(booking.title || '—'))}${kv('Category', h(booking.eventType))}${kv('Attendees', h(String(booking.attendees ?? '—')))}${kv('Department', h(booking.department))}${kv('Purpose', h(booking.purpose), true)}</div>`)}
+              ${panel('Venue and schedule', `
+                <div class="kv-2">${kv('Venue', h(booking.venueName || booking.venue))}${kv('Date', h(formatDate(booking.date)))}${kv('Time', `${h(formatTime(booking.startTime))} – ${h(formatTime(booking.endTime))} <span class="muted">(${h(formatDuration(booking.startTime, booking.endTime))})</span>`)}</div>
+                ${proposal ? `
+                  <hr class="divider" />
+                  <div class="notice warn" style="margin-bottom:10px"><div><b>A new schedule has been proposed.</b> The original schedule stays in place until the requester accepts.${booking.proposalNotes ? ` Reason: ${h(booking.proposalNotes)}` : ''}</div></div>
+                  <div class="diff">
+                    <div><div class="t">Original</div><b>${h(formatDate(booking.date))}</b><br>${h(formatTime(booking.startTime))} – ${h(formatTime(booking.endTime))}</div>
+                    <div class="new"><div class="t">Proposed</div><b>${h(formatDate(booking.proposedDate))}</b><br>${h(formatTime(booking.proposedStartTime))} – ${h(formatTime(booking.proposedEndTime))}</div>
+                  </div>` : ''}`)}
+              ${panel('Requester', `<div class="kv-2">${kv('Name', h(booking.requesterName || booking.requester))}${kv('Department', h(booking.department))}${kv('Department manager', h(booking.departmentManager || booking.managerName))}</div>`)}
+              ${panel('Requirements and notes', `<div class="kv-2">
+                ${kv('Equipment / services', reqs.map((r) => h(r?.name || 'Item') + (Number(r?.quantity) > 1 ? ' ×' + h(String(r.quantity)) : '')).join(', '), true)}
+                ${kv('Special requirements', h(booking.additionalRequirements), true)}
+                ${booking.managerNotes ? kv('Manager notes', h(booking.managerNotes), true) : ''}
+                ${booking.hrNotes ? kv('Reviewing Officer notes', h(booking.hrNotes), true) : ''}
+                ${booking.declineReason ? kv('Decline reason', h(booking.declineReason), true) : ''}
+                ${booking.cancelReason ? kv('Cancellation reason', h(booking.cancelReason), true) : ''}
+              </div>`)}
+              ${panel('History', `<div id="timeline-root">${timeline(booking)}</div>
+                ${rescheduleHistory(booking) ? `<hr class="divider" /><h3 style="margin:0 0 8px;font-size:.85rem">Rescheduling history</h3>${rescheduleHistory(booking)}` : ''}`, '<span class="sub">Every change is recorded with who and when</span>')}
+              <div id="recurrence-slot"></div>
+            </div>
 
-            <dl class="mb-10">
-              ${dl('Purpose', escapeHtml(booking.purpose || '—'))}
-              ${dl('Requester', escapeHtml(booking.requesterName || booking.requester))}
-              ${dl('Department', escapeHtml(booking.department))}
-              ${dl('Department Manager', escapeHtml(booking.departmentManager || booking.managerName))}
-              ${dl('Venue', escapeHtml(booking.venueName || booking.venue))}
-              ${dl('Event Type', escapeHtml(booking.eventType))}
-              ${dl('Attendees', escapeHtml(String(booking.attendees ?? '—')))}
-              ${dl('Requirements', (Array.isArray(booking.requirements) ? booking.requirements : []).map((r) => escapeHtml(r?.name || 'Item') + (Number(r?.quantity) > 1 ? ' ×' + r.quantity : '')).join(', ') || '—')}
-              ${dl('Other Notes', escapeHtml(booking.additionalRequirements || '—'))}
-              ${dl('Manager Notes', escapeHtml(booking.managerNotes || '—'))}
-              ${dl(finalLabel + ' Notes', escapeHtml(booking.hrNotes || '—'))}
-              ${booking.cancelReason ? dl('Cancellation reason', escapeHtml(booking.cancelReason)) : ''}
-              ${dl('Created', formatDateTime(booking.createdAt || booking.createdDate))}
-              ${dl('Last Updated', formatDateTime(booking.updatedAt || booking.lastUpdatedDate))}
-            </dl>
+            <aside class="stack" aria-label="Status and progress">
+              ${panel('Status', `
+                <div style="margin-bottom:10px">${statusBadge(booking)}</div>
+                <div class="kv-2" style="grid-template-columns:1fr">
+                  ${kv('Pending action', pendingAction)}
+                  ${kv('Reviewing Officer', reviewer)}
+                  ${kv('Department manager', h(booking.departmentManager || booking.managerName))}
+                  ${yourActions.length ? kv('You can', h(yourActions.join('; '))) : ''}
+                </div>`)}
+              ${panel('Approval progress', approvalProgress(booking))}
+              ${panel('Important dates', `<div class="kv-2" style="grid-template-columns:1fr">
+                ${kv('Event date', `${h(formatDate(booking.date))}, ${h(formatTime(booking.startTime))}`)}
+                ${kv('Submitted', h(formatDateTime(booking.createdAt)))}
+                ${booking.validatedAt ? kv('Validated by manager', `${h(formatDateTime(booking.validatedAt))}${booking.validatedBy ? ' · ' + h(booking.validatedBy) : ''}`) : ''}
+                ${booking.decidedAt ? kv('Decision made', h(formatDateTime(booking.decidedAt))) : ''}
+                ${kv('Last updated', h(formatDateTime(booking.updatedAt)))}
+              </div>`)}
+            </aside>
+          </div>`;
 
-            ${showActions ? `
-              <div class="border border-rule rounded-sm p-5 mb-8">
-                <p class="text-[11px] uppercase tracking-[0.08em] text-muted mb-4">Actions</p>
-                <div class="flex flex-wrap gap-2" id="action-bar"></div>
-              </div>
-            ` : ''}
-          </div>
+        const bar = document.getElementById('action-bar');
+        const addBtn = (idv, cls, label) => { bar.insertAdjacentHTML('beforeend', `<button type="button" id="${idv}" class="btn ${cls}">${label}</button>`); return document.getElementById(idv); };
+        const run = async (fn, msg) => {
+          try {
+            const out = await fn();
+            flash(typeof msg === 'function' ? msg(out) : msg, 'success'); // shown again after the reload
+            location.reload();
+          } catch (err) {
+            toast(err.message || 'Action failed.', 'error');
+          }
+        };
+        const needText = (elId, errId) => {
+          const v = document.getElementById(elId)?.value?.trim();
+          if (!v) { document.getElementById(errId)?.classList.remove('hidden'); document.getElementById(elId)?.classList.add('is-invalid'); }
+          return v;
+        };
 
-          <div class="lg:col-span-2 lg:border-l lg:border-rule lg:pl-8">
-            <h3 class="font-display text-lg font-medium tracking-[-0.02em] mb-6">Timeline</h3>
-            <div id="timeline-root">${timeline(booking)}</div>
-          </div>
-        </div>
-      `;
+        // ---------- manager stage
+        if (a.canValidate) {
+          addBtn('act-validate', 'btn-primary', 'Validate').addEventListener('click', async () => {
+            const ok = await confirm({ title: 'Validate request', message: 'Confirm this request is valid and ready for the Reviewing Officer?', confirmLabel: 'Validate' });
+            if (ok) run(() => validateBooking(id, { notes: '' }), `Request ${booking.ref} validated and sent to the Reviewing Officer for the final decision.`);
+          });
+          addBtn('act-revision', 'btn-outline', 'Request revision').addEventListener('click', () => {
+            openModal({
+              title: 'Request revision',
+              bodyHtml: `<p class="muted" style="margin:0">The requester is notified and can edit and resubmit.</p>${field('Comments <span class="req">*</span>', '<textarea id="rev-notes" rows="3" class="form-control"></textarea><span id="rev-err" class="form-error hidden">Comments are required.</span>')}`,
+              footerHtml: `${cancelBtn}<button type="button" id="rev-ok" class="btn btn-primary">Send</button>`,
+            });
+            document.querySelector('[data-cancel]')?.addEventListener('click', closeModal);
+            document.getElementById('rev-ok')?.addEventListener('click', () => {
+              const notes = needText('rev-notes', 'rev-err');
+              if (!notes) return;
+              closeModal();
+              run(() => requestRevision(id, { notes }), `Revision requested for ${booking.ref}. The requester has been notified.`);
+            });
+          });
+          addBtn('act-reject', 'btn-outline-danger', 'Reject').addEventListener('click', () => {
+            openModal({
+              title: 'Reject request',
+              bodyHtml: `${field('Reason for rejecting <span class="req">*</span>', '<textarea id="mgr-notes" rows="3" class="form-control"></textarea><span id="mgr-err" class="form-error hidden">A reason is required.</span>', 'The requester will see this.')}`,
+              footerHtml: `${cancelBtn}<button type="button" id="confirm-reject" class="btn btn-danger">Reject request</button>`,
+            });
+            document.querySelector('[data-cancel]')?.addEventListener('click', closeModal);
+            document.getElementById('confirm-reject')?.addEventListener('click', () => {
+              const notes = needText('mgr-notes', 'mgr-err');
+              if (!notes) return;
+              closeModal();
+              run(() => declineBooking(id, { reason: notes }), `Request ${booking.ref} rejected. The requester can see your note.`);
+            });
+          });
+        }
 
-      const actionBar = document.getElementById('action-bar');
-      if (canManagerAct && actionBar) {
-        actionBar.innerHTML = `
-          <button type="button" id="act-validate" class="px-4 py-2 text-sm bg-accent text-paper rounded-sm hover:bg-accent/90">Validate</button>
-          <button type="button" id="act-revision" class="px-4 py-2 text-sm border border-rule text-ink rounded-sm hover:bg-rule/30">Request revision</button>
-          <button type="button" id="act-reject" class="px-4 py-2 text-sm border border-clay text-clay rounded-sm hover:bg-clay/5">Reject</button>
-        `;
-        document.getElementById('act-validate')?.addEventListener('click', async () => {
-          const ok = await confirm({ title: 'Validate request', message: 'Confirm this request is valid and ready for Reviewing Officer review?', confirmLabel: 'Validate' });
-          if (!ok) return;
-          run(() => validateBooking(id, { notes: '' }), `Request ${booking.ref} validated and sent to the Reviewing Officer for the final decision.`);
-        });
-        document.getElementById('act-reject')?.addEventListener('click', async () => {
+        // ---------- final decision (Reviewing Officer; never the requester)
+        if (a.canDecide) {
+          addBtn('act-approve', 'btn-success', 'Approve').addEventListener('click', async () => {
+            let info = null;
+            try { info = await getCompeting(id); } catch { /* approval itself still works without the preview */ }
+            const competing = info?.competing || [];
+            const heldBy = info?.heldBy;
+            const verb = info?.action === 'decline' ? 'declined' : 'moved to the nearest free time (or declined if none is free)';
+            const reachedFirst = competing.some((c) => c.validatedFirst);
+            const warn = `
+              ${heldBy ? `<div class="notice error" style="margin-bottom:10px"><div>This time is already held by <b>${h(heldBy.ref)}</b>. Approval will be refused unless that booking is cancelled or moved first.</div></div>` : ''}
+              ${competing.length ? `<div class="notice warn" style="margin-bottom:10px"><div>
+                <p style="margin:0 0 4px">Approving this will automatically handle ${competing.length} competing request${competing.length > 1 ? 's' : ''} for the same time. ${competing.length > 1 ? 'They' : 'It'} will be ${verb}:</p>
+                <ul style="margin:0;padding-left:18px">${competing.map((c) => `<li>${h(c.ref)} — ${h(c.requesterName)}${c.validatedFirst ? ' <b>(reached final review before this request)</b>' : ''}</li>`).join('')}</ul>
+                ${reachedFirst ? '<p class="form-hint">Normally the request that reached final review first is approved. You can still approve this one; the Reviewing Officer has the final say.</p>' : ''}
+              </div></div>` : ''}`;
+            openModal({
+              title: 'Approve this booking?',
+              bodyHtml: `${warn}<p style="margin:0">Confirm approval of <b>${h(booking.ref)}</b>. The requester is notified.</p>${field('Note (optional)', '<textarea id="hr-note" rows="2" class="form-control"></textarea>')}`,
+              footerHtml: `${cancelBtn}<button type="button" id="confirm-approve" class="btn btn-success">Approve booking</button>`,
+            });
+            document.querySelector('[data-cancel]')?.addEventListener('click', closeModal);
+            document.getElementById('confirm-approve')?.addEventListener('click', () => {
+              const notes = document.getElementById('hr-note')?.value?.trim() || '';
+              closeModal();
+              run(() => approveBooking(id, { notes }), (res) => {
+                const n = res?.autoResolved?.length || 0;
+                return `Booking ${booking.ref} approved. The requester has been notified.` + (n ? ` ${n} competing request${n > 1 ? 's were' : ' was'} handled automatically.` : '');
+              });
+            });
+          });
+          addBtn('act-decline', 'btn-outline-danger', 'Decline').addEventListener('click', () => {
+            openModal({
+              title: 'Decline booking',
+              bodyHtml: field('Reason <span class="req">*</span>', '<textarea id="hr-reason" rows="3" class="form-control"></textarea><span id="decline-err" class="form-error hidden">A reason is required.</span>', 'The requester will see this reason.'),
+              footerHtml: `${cancelBtn}<button type="button" id="confirm-decline" class="btn btn-danger">Decline booking</button>`,
+            });
+            document.querySelector('[data-cancel]')?.addEventListener('click', closeModal);
+            document.getElementById('confirm-decline')?.addEventListener('click', () => {
+              const reason = needText('hr-reason', 'decline-err');
+              if (!reason) return;
+              closeModal();
+              run(() => declineBooking(id, { reason }), `Booking ${booking.ref} declined. The requester has been notified.`);
+            });
+          });
+          addBtn('act-reschedule', 'btn-outline', 'Propose reschedule').addEventListener('click', () => openReschedule());
+        }
+
+        // The reschedule proposal uses the live availability picker, so only a genuinely free slot can be proposed.
+        function openReschedule() {
           openModal({
-            title: 'Reject request',
+            title: `Propose a new schedule for ${booking.ref}`, wide: true,
             bodyHtml: `
-              <label class="block text-[11px] uppercase tracking-[0.08em] text-muted mb-1.5">Manager notes (required)</label>
-              <textarea id="mgr-notes" rows="3" class="w-full border border-rule rounded-sm px-3 py-2 text-sm" required></textarea>
-            `,
-            footerHtml: `
-              <button type="button" data-cancel class="px-3 py-1.5 text-sm border border-rule rounded-sm">Cancel</button>
-              <button type="button" id="confirm-reject" class="px-3 py-1.5 text-sm bg-clay text-paper rounded-sm">Reject</button>
-            `,
+              <div class="notice info" style="margin-bottom:10px"><div>The original booking stays unchanged until the requester accepts. The venue is <b>${h(booking.venueName)}</b>.</div></div>
+              <div id="rs-picker"></div>
+              ${field('Reason <span class="req">*</span>', '<textarea id="rs-reason" rows="2" class="form-control"></textarea>', 'Shown to the requester with the proposal.')}
+              <p id="rs-err" class="form-error hidden"></p>`,
+            footerHtml: `${cancelBtn}<button type="button" id="confirm-rs" class="btn btn-primary">Send proposal</button>`,
           });
           document.querySelector('[data-cancel]')?.addEventListener('click', closeModal);
-          document.getElementById('confirm-reject')?.addEventListener('click', async () => {
-            const notes = document.getElementById('mgr-notes')?.value?.trim();
-            if (!notes) return;
+          let sel = { complete: false };
+          const picker = mountAvailabilityPicker(document.getElementById('rs-picker'), { onChange: (s) => { sel = s; } });
+          picker.setVenue(booking.venueId);
+          document.getElementById('confirm-rs')?.addEventListener('click', () => {
+            const err = document.getElementById('rs-err');
+            const reason = document.getElementById('rs-reason')?.value?.trim();
+            const fail = (m) => { err.textContent = m; err.classList.remove('hidden'); };
+            if (!sel.complete) return fail('Pick a date and a free start and end time.');
+            if (!reason) return fail('A reason is required.');
             closeModal();
-            run(() => declineBooking(id, { reason: notes }), `Request ${booking.ref} rejected. The requester can see your note.`);
+            run(() => rescheduleBooking(id, { date: sel.date, startTime: sel.startTime, endTime: sel.endTime, reason, notes: reason }), `New schedule proposed for ${booking.ref}. The requester was asked to respond.`);
           });
-        });
-      }
-
-      const run = async (fn, msg) => {
-        try {
-          const out = await fn();
-          flash(typeof msg === 'function' ? msg(out) : msg, 'success'); // shown again after the reload so it isn't lost
-          location.reload();
-        } catch (err) {
-          toast(err.message || 'Action failed.', 'error');
         }
-      };
-      const fld = 'class="w-full border border-rule rounded-sm px-3 py-2 text-sm"';
-      const lb = 'class="block text-[11px] uppercase tracking-[0.08em] text-muted mb-1 mt-3"';
-      const btnCancel = '<button type="button" data-cancel class="px-3 py-1.5 text-sm border border-rule rounded-sm">Cancel</button>';
 
-      document.getElementById('act-revision')?.addEventListener('click', () => {
-        openModal({
-          title: 'Request revision',
-          bodyHtml: `<label ${lb}>Comments (required)</label><textarea id="rev-notes" rows="3" ${fld}></textarea>`,
-          footerHtml: `${btnCancel}<button type="button" id="rev-ok" class="px-3 py-1.5 text-sm bg-accent text-paper rounded-sm">Send</button>`,
-        });
-        document.querySelector('[data-cancel]')?.addEventListener('click', closeModal);
-        document.getElementById('rev-ok')?.addEventListener('click', () => {
-          const notes = document.getElementById('rev-notes')?.value?.trim();
-          if (!notes) return;
-          closeModal();
-          run(() => requestRevision(id, { notes }), `Revision requested for ${booking.ref}. The requester has been notified.`);
-        });
-      });
+        // ---------- requester: respond to a proposal / revise
+        if (a.canRespondReschedule) {
+          addBtn('act-accept', 'btn-primary', 'Accept new schedule').addEventListener('click', () =>
+            run(() => respondReschedule(id, { accept: true }), `You accepted the new schedule. ${booking.ref} is now Rescheduled.`));
+          addBtn('act-refuse', 'btn-outline', 'Decline proposal').addEventListener('click', async () => {
+            if (await confirm({ title: 'Decline the proposed schedule?', message: 'Your booking keeps its original date, time and venue and returns to its previous status.', confirmLabel: 'Decline proposal' })) {
+              run(() => respondReschedule(id, { accept: false, rejectAction: 'keep' }), `You declined the new schedule. ${booking.ref} keeps its original schedule.`);
+            }
+          });
+        }
+        if (a.canRevise) addBtn('act-edit', 'btn-primary', 'Edit &amp; resubmit').addEventListener('click', () => openEdit());
 
-      if (isOwner && booking.status === 'Reschedule Proposed' && actionBar) {
-        actionBar.innerHTML = `
-          <p class="w-full text-sm mb-2">Reviewing Officer proposed: <strong>${formatDate(booking.proposedDate)}</strong>, ${formatTime(booking.proposedStartTime)} – ${formatTime(booking.proposedEndTime)}${booking.proposalNotes ? ' — ' + escapeHtml(booking.proposalNotes) : ''}</p>
-          <button type="button" id="act-accept" class="px-4 py-2 text-sm bg-accent text-paper rounded-sm">Accept new schedule</button>
-          <button type="button" id="act-refuse" class="px-4 py-2 text-sm border border-clay text-clay rounded-sm">Decline proposal (keep my original schedule)</button>`;
-        document.getElementById('act-accept').addEventListener('click', () => run(() => respondReschedule(id, { accept: true }), `You accepted the new schedule. ${booking.ref} is now Rescheduled.`));
-        document.getElementById('act-refuse').addEventListener('click', async () => {
-          if (await confirm({ title: 'Decline the proposed schedule?', message: 'Your booking keeps its original date, time and venue and returns to its previous status.', confirmLabel: 'Decline proposal' })) {
-            run(() => respondReschedule(id, { accept: false, rejectAction: 'keep' }), `You declined the new schedule. ${booking.ref} keeps its original schedule.`);
-          }
-        });
-      }
-
-      if (isOwner && booking.status === 'Revision Requested' && actionBar) {
-        actionBar.innerHTML = `<p class="w-full text-sm mb-2">Revision notes: ${escapeHtml(booking.managerNotes || booking.hrNotes || '—')}</p>
-          <button type="button" id="act-edit" class="px-4 py-2 text-sm bg-accent text-paper rounded-sm">Edit &amp; resubmit</button>`;
-        document.getElementById('act-edit').addEventListener('click', async () => {
-          // Load venues so the user can change room; pre-fill every field from the current booking.
-          let venueOptions = `<option value="${booking.venueId}">${escapeHtml(booking.venueName || 'Current venue')}</option>`;
+        async function openEdit() {
+          let venueOptions = `<option value="${booking.venueId}">${h(booking.venueName || 'Current venue')}</option>`;
           const venueCaps = new Map();
           try {
             const data = await getVenues({ status: 'Available' });
@@ -275,344 +340,173 @@
               venueOptions = list.map((v) => {
                 const cap = v.capacity != null ? Number(v.capacity) : null;
                 if (cap != null) venueCaps.set(String(v.id), cap);
-                const sel = String(v.id) === String(booking.venueId) ? ' selected' : '';
-                const capLabel = cap != null ? ` (cap. ${cap})` : '';
-                return `<option value="${v.id}"${sel}>${escapeHtml(v.name || String(v.id))}${capLabel}</option>`;
+                return `<option value="${v.id}"${String(v.id) === String(booking.venueId) ? ' selected' : ''}>${h(v.name || String(v.id))}${cap != null ? ` (capacity ${cap})` : ''}</option>`;
               }).join('');
             }
           } catch (_) { /* keep single current-venue option */ }
-
-          const eventTypes = ['Meeting', 'Training', 'Conference', 'Workshop', 'Social', 'Other'];
-          const etOpts = eventTypes.map((t) => {
-            const sel = (booking.eventType || '') === t ? ' selected' : '';
-            return `<option value="${t}"${sel}>${t}</option>`;
-          }).join('');
-
-          const startVal = (booking.startTime || '').slice(0, 5);
-          const endVal = (booking.endTime || '').slice(0, 5);
-
+          const etOpts = ['Meeting', 'Training', 'Conference', 'Workshop', 'Social', 'Other'].map((t) => `<option value="${t}"${(booking.eventType || '') === t ? ' selected' : ''}>${t}</option>`).join('');
           openModal({
-            title: 'Edit & resubmit',
-            wide: true,
+            title: 'Edit and resubmit', wide: true,
             bodyHtml: `
-              <p class="text-sm text-muted mb-3">Update the booking details below. The same rules as a new request apply (capacity, hours, conflicts). Unchanged fields keep their original values until you edit them.</p>
-              <p id="e-err" class="hidden mb-2 text-sm text-clay"></p>
-              <label ${lb}>Venue</label>
-              <select id="e-venue" ${fld}>${venueOptions}</select>
-              <label ${lb}>Date</label>
-              <input id="e-date" type="date" value="${escapeHtml(booking.date || '')}" ${fld} />
-              <label ${lb}>Start</label>
-              <input id="e-start" type="time" value="${escapeHtml(startVal)}" ${fld} />
-              <label ${lb}>End</label>
-              <input id="e-end" type="time" value="${escapeHtml(endVal)}" ${fld} />
-              <label ${lb}>Event type</label>
-              <select id="e-eventType" ${fld}><option value="">Select…</option>${etOpts}</select>
-              <label ${lb}>Attendees</label>
-              <input id="e-att" type="number" min="1" value="${Number(booking.attendees) || 1}" ${fld} />
-              <p id="e-cap-hint" class="text-xs text-muted mt-1"></p>
-              <label ${lb}>Purpose</label>
-              <textarea id="e-purpose" rows="3" ${fld}>${escapeHtml(booking.purpose || '')}</textarea>
-              <label ${lb}>Additional requirements (optional)</label>
-              <textarea id="e-addl" rows="2" ${fld}>${escapeHtml(booking.additionalRequirements || '')}</textarea>
-            `,
-            footerHtml: `${btnCancel}<button type="button" id="e-ok" class="px-3 py-1.5 text-sm bg-accent text-paper rounded-sm">Resubmit</button>`,
+              <p class="muted" style="margin:0 0 6px">The same rules as a new request apply (capacity, hours, conflicts).</p>
+              <p id="e-err" class="form-error hidden"></p>
+              <div class="form-grid">
+                <div class="span-2"><span class="form-label">Event title</span><input id="e-title" class="form-control" value="${h(booking.title || '')}" maxlength="200" /></div>
+                <div><span class="form-label">Venue</span><select id="e-venue" class="form-control">${venueOptions}</select></div>
+                <div><span class="form-label">Category</span><select id="e-eventType" class="form-control"><option value="">Select…</option>${etOpts}</select></div>
+                <div><span class="form-label">Date</span><input id="e-date" type="date" class="form-control" value="${h(booking.date || '')}" /></div>
+                <div><span class="form-label">Attendees</span><input id="e-att" type="number" min="1" class="form-control" value="${Number(booking.attendees) || 1}" /><span id="e-cap-hint" class="form-hint"></span></div>
+                <div><span class="form-label">Start</span><input id="e-start" type="time" class="form-control" value="${h((booking.startTime || '').slice(0, 5))}" /></div>
+                <div><span class="form-label">End</span><input id="e-end" type="time" class="form-control" value="${h((booking.endTime || '').slice(0, 5))}" /></div>
+                <div class="span-2"><span class="form-label">Purpose</span><textarea id="e-purpose" rows="3" class="form-control">${h(booking.purpose || '')}</textarea></div>
+                <div class="span-2"><span class="form-label">Special requirements (optional)</span><textarea id="e-addl" rows="2" class="form-control">${h(booking.additionalRequirements || '')}</textarea></div>
+              </div>`,
+            footerHtml: `${cancelBtn}<button type="button" id="e-ok" class="btn btn-primary">Resubmit</button>`,
           });
-
           const showCapHint = () => {
             const cap = venueCaps.get(String(document.getElementById('e-venue')?.value));
-            const hint = document.getElementById('e-cap-hint');
-            const att = document.getElementById('e-att');
-            if (hint && cap != null) {
-              hint.textContent = `This venue holds up to ${cap} people.`;
-              if (att) att.max = String(cap);
-            } else if (hint) {
-              hint.textContent = '';
-              if (att) att.removeAttribute('max');
-            }
+            document.getElementById('e-cap-hint').textContent = cap != null ? `This venue holds up to ${cap} people.` : '';
           };
           document.getElementById('e-venue')?.addEventListener('change', showCapHint);
           showCapHint();
-
           document.querySelector('[data-cancel]')?.addEventListener('click', closeModal);
           document.getElementById('e-ok')?.addEventListener('click', () => {
-            // Read values BEFORE closeModal() — closing removes the inputs from the DOM.
-            const venueId = Number(document.getElementById('e-venue')?.value || 0);
-            const date = document.getElementById('e-date')?.value || '';
-            const startTime = document.getElementById('e-start')?.value || '';
-            const endTime = document.getElementById('e-end')?.value || '';
-            const eventType = document.getElementById('e-eventType')?.value || '';
-            const attendees = Number(document.getElementById('e-att')?.value || 1);
-            const purpose = (document.getElementById('e-purpose')?.value || '').trim();
-            const additionalRequirements = (document.getElementById('e-addl')?.value || '').trim();
-            const errEl = document.getElementById('e-err');
+            // Read values BEFORE closeModal(): closing removes the inputs from the DOM.
+            const v = (i) => document.getElementById(i)?.value ?? '';
+            const venueId = Number(v('e-venue') || 0);
+            const payload = {
+              title: v('e-title').trim(), venueId, date: v('e-date'), startTime: v('e-start'), endTime: v('e-end'),
+              eventType: v('e-eventType'), attendees: Number(v('e-att') || 1), purpose: v('e-purpose').trim(),
+              additionalRequirements: v('e-addl').trim() || null,
+            };
             const cap = venueCaps.get(String(venueId));
-
             const problems = [];
             if (!venueId) problems.push('Select a venue.');
-            if (!date) problems.push('Date is required.');
-            if (!startTime) problems.push('Start time is required.');
-            if (!endTime) problems.push('End time is required.');
-            if (!eventType) problems.push('Event type is required.');
-            if (!purpose) problems.push('Purpose is required.');
-            if (!Number.isFinite(attendees) || attendees < 1) problems.push('Attendees must be at least 1.');
-            if (cap != null && attendees > cap) {
-              problems.push(`Cannot proceed: ${attendees} attendees exceed this venue's capacity limit of ${cap}.`);
-            }
-            if (startTime && endTime && startTime >= endTime) {
-              problems.push('End time must be after start time.');
-            }
+            if (!payload.date) problems.push('Date is required.');
+            if (!payload.startTime || !payload.endTime) problems.push('Start and end time are required.');
+            if (payload.startTime && payload.endTime && payload.startTime >= payload.endTime) problems.push('End time must be after start time.');
+            if (!payload.eventType) problems.push('Category is required.');
+            if (!payload.purpose) problems.push('Purpose is required.');
+            if (!Number.isFinite(payload.attendees) || payload.attendees < 1) problems.push('Attendees must be at least 1.');
+            if (cap != null && payload.attendees > cap) problems.push(`${payload.attendees} attendees exceed this venue's capacity of ${cap}.`);
             if (problems.length) {
-              if (errEl) {
-                errEl.textContent = problems.join(' ');
-                errEl.classList.remove('hidden');
-              }
+              const e = document.getElementById('e-err');
+              e.textContent = problems.join(' '); e.classList.remove('hidden');
               toast(problems[0], 'error');
               return;
             }
-
             closeModal();
-            run(
-              () => resubmitBooking(id, {
-                venueId,
-                date,
-                startTime,
-                endTime,
-                eventType,
-                attendees,
-                purpose,
-                additionalRequirements: additionalRequirements || null,
-              }),
-              `${booking.ref} was resubmitted for review.`
-            );
+            run(() => resubmitBooking(id, payload), `${booking.ref} was resubmitted for review.`);
           });
-        });
-      }
+        }
 
-      if (canHrAct && actionBar) {
-        actionBar.innerHTML = `
-          <button type="button" id="act-approve" class="px-4 py-2 text-sm bg-accent text-paper rounded-sm hover:bg-accent/90">Approve</button>
-          <button type="button" id="act-decline" class="px-4 py-2 text-sm border border-clay text-clay rounded-sm hover:bg-clay/5">Decline</button>
-          <button type="button" id="act-reschedule" class="px-4 py-2 text-sm border border-rule text-ink rounded-sm hover:bg-rule/30">Reschedule</button>
-        `;
-
-        document.getElementById('act-approve')?.addEventListener('click', async () => {
-          // Preview which competing requests approval will handle automatically (HR keeps the final say).
-          let info = null;
-          try { info = await getCompeting(id); } catch { /* approval itself still works without the preview */ }
-          const competing = info?.competing || [];
-          const heldBy = info?.heldBy;
-          const verb = info?.action === 'decline' ? 'declined' : 'moved to the nearest free time (or declined if none is free)';
-          const reachedFirst = competing.some((c) => c.validatedFirst);
-          const warn = `
-            ${heldBy ? `<div class="mb-3 rounded-sm border border-clay/40 bg-clay/5 p-3 text-sm text-clay">This time is already held by <strong>${escapeHtml(heldBy.ref)}</strong>. Approval will be refused unless that booking is cancelled or moved first.</div>` : ''}
-            ${competing.length ? `<div class="mb-3 rounded-sm border border-rule bg-rule/20 p-3 text-sm">
-              <p class="mb-1">Approving this will automatically handle ${competing.length} competing request${competing.length > 1 ? 's' : ''} for the same time. ${competing.length > 1 ? 'They' : 'It'} will be ${verb}:</p>
-              <ul class="list-disc pl-5">${competing.map((c) => `<li>${escapeHtml(c.ref)} — ${escapeHtml(c.requesterName)}${c.validatedFirst ? ' <strong>(reached final review before this request)</strong>' : ''}</li>`).join('')}</ul>
-              ${reachedFirst ? '<p class="mt-2 text-xs text-muted">Normally the request that reached final review first is approved. You can still approve this one — HR has the final say.</p>' : ''}
-            </div>` : ''}`;
-          openModal({
-            title: 'Approve this booking?',
-            bodyHtml: `
-              ${warn}
-              <p class="text-sm text-ink mb-3">Confirm approval of this booking request.</p>
-              <label class="block text-[11px] uppercase tracking-[0.08em] text-muted mb-1.5">Optional note</label>
-              <textarea id="hr-note" rows="2" class="w-full border border-rule rounded-sm px-3 py-2 text-sm"></textarea>
-            `,
-            footerHtml: `
-              <button type="button" data-cancel class="px-3 py-1.5 text-sm border border-rule rounded-sm">Cancel</button>
-              <button type="button" id="confirm-approve" class="px-3 py-1.5 text-sm bg-accent text-paper rounded-sm">Confirm</button>
-            `,
-          });
-          document.querySelector('[data-cancel]')?.addEventListener('click', closeModal);
-          document.getElementById('confirm-approve')?.addEventListener('click', async () => {
-            const notes = document.getElementById('hr-note')?.value?.trim() || '';
-            closeModal();
-            run(() => approveBooking(id, { notes }), (res) => {
-              const n = res?.autoResolved?.length || 0;
-              return `Booking ${booking.ref} approved. The requester has been notified.` + (n ? ` ${n} competing request${n > 1 ? 's were' : ' was'} handled automatically.` : '');
+        // ---------- emergency override
+        if (a.canOverride && booking.phase !== 'done') {
+          addBtn('act-override', 'btn-outline-danger', 'Emergency override').addEventListener('click', () => {
+            openModal({
+              title: 'Emergency override', wide: true,
+              bodyHtml: `
+                <div class="notice warn"><div>Only for urgent use of the venue. The requester and department manager are notified at once and this is logged.</div></div>
+                ${field(`What should happen to ${h(booking.ref)}?`, '<select id="ov-mode" class="form-control"><option value="reschedule">Move it to another time</option><option value="cancel">Cancel it</option></select>')}
+                <div id="ov-when">
+                  <p class="form-hint">Leave date and times empty to move it to the nearest free slot automatically.</p>
+                  <div class="form-grid cols-3"><div><span class="form-label">New date</span><input type="date" id="ov-date" class="form-control" /></div>
+                  <div><span class="form-label">Start</span><input type="time" id="ov-start" class="form-control" /></div>
+                  <div><span class="form-label">End</span><input type="time" id="ov-end" class="form-control" /></div></div>
+                </div>
+                ${field('Reason <span class="req">*</span>', '<textarea id="ov-reason" rows="3" maxlength="500" class="form-control"></textarea>')}
+                <label class="check" style="margin-top:12px"><input type="checkbox" id="ov-take" />
+                  <span>Also book this time for me now<br><span class="form-hint">Confirmed in the same step so nobody can take the freed time in between.</span></span></label>
+                <div id="ov-take-fields" class="form-grid hidden" style="margin-top:8px">
+                  <div><span class="form-label">What is it for?</span><input type="text" id="ov-purpose" maxlength="500" class="form-control" /></div>
+                  <div><span class="form-label">Attendees</span><input type="number" min="1" id="ov-attendees" value="1" class="form-control" /></div>
+                </div>
+                <p id="ov-err" class="form-error hidden"></p>`,
+              footerHtml: `${cancelBtn}<button type="button" id="ov-ok" class="btn btn-danger">Apply override</button>`,
+            });
+            document.querySelector('[data-cancel]')?.addEventListener('click', closeModal);
+            const modeEl = document.getElementById('ov-mode');
+            document.getElementById('ov-take').addEventListener('change', (e) => document.getElementById('ov-take-fields').classList.toggle('hidden', !e.target.checked));
+            modeEl.addEventListener('change', () => document.getElementById('ov-when').classList.toggle('hidden', modeEl.value === 'cancel'));
+            document.getElementById('ov-ok').addEventListener('click', async () => {
+              const err = document.getElementById('ov-err');
+              const fail = (m) => { err.textContent = m; err.classList.remove('hidden'); };
+              err.classList.add('hidden');
+              const mode = modeEl.value;
+              const reason = document.getElementById('ov-reason').value.trim();
+              const date = document.getElementById('ov-date').value;
+              const startTime = document.getElementById('ov-start').value;
+              const endTime = document.getElementById('ov-end').value;
+              if (!reason) return fail('A reason is required.');
+              const takeOver = document.getElementById('ov-take').checked;
+              const purpose = document.getElementById('ov-purpose').value.trim();
+              const attendees = Math.max(1, parseInt(document.getElementById('ov-attendees').value, 10) || 1);
+              if (takeOver && !purpose) return fail('Say what the venue is needed for.');
+              const given = [date, startTime, endTime].filter(Boolean).length;
+              if (mode === 'reschedule' && given !== 0 && given !== 3) return fail('Fill in the date, start and end, or leave all three empty.');
+              const btn = document.getElementById('ov-ok');
+              btn.disabled = true;
+              try {
+                const payload = mode === 'cancel' ? { mode, reason } : { mode, reason, ...(given === 3 ? { date, startTime, endTime } : {}) };
+                if (takeOver) Object.assign(payload, { takeOver: true, purpose, attendees });
+                const res = await emergencyOverride(id, payload);
+                closeModal();
+                flash((mode === 'cancel' ? `${booking.ref} was cancelled. The requester has been notified.` : `${booking.ref} was moved. The requester has been notified.`)
+                  + (res?.takeOverBooking?.ref ? ` The time is now booked for you (${res.takeOverBooking.ref}).` : ''), 'success');
+                location.reload();
+              } catch (e) {
+                btn.disabled = false;
+                fail(e.message || 'The override could not be applied.');
+              }
             });
           });
-        });
+        }
 
-        document.getElementById('act-decline')?.addEventListener('click', () => {
-          openModal({
-            title: 'Decline booking',
-            bodyHtml: `
-              <label class="block text-[11px] uppercase tracking-[0.08em] text-muted mb-1.5">Reviewing Officer reason (required)</label>
-              <textarea id="hr-reason" rows="3" class="w-full border border-rule rounded-sm px-3 py-2 text-sm" required></textarea>
-              <p id="decline-err" class="text-xs text-clay mt-1 hidden">Reason is required.</p>
-            `,
-            footerHtml: `
-              <button type="button" data-cancel class="px-3 py-1.5 text-sm border border-rule rounded-sm">Cancel</button>
-              <button type="button" id="confirm-decline" class="px-3 py-1.5 text-sm bg-clay text-paper rounded-sm">Decline</button>
-            `,
-          });
-          document.querySelector('[data-cancel]')?.addEventListener('click', closeModal);
-          document.getElementById('confirm-decline')?.addEventListener('click', async () => {
-            const reason = document.getElementById('hr-reason')?.value?.trim();
-            if (!reason) {
-              document.getElementById('decline-err')?.classList.remove('hidden');
-              return;
-            }
-            closeModal();
-            run(() => declineBooking(id, { reason }), `Booking ${booking.ref} declined. The requester has been notified.`);
-          });
-        });
-
-        document.getElementById('act-reschedule')?.addEventListener('click', () => {
-          openModal({
-            title: 'Reschedule booking',
-            wide: true,
-            bodyHtml: `
-              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-3">
-                <div>
-                  <label class="block text-[11px] uppercase tracking-[0.08em] text-muted mb-1.5">New date</label>
-                  <input type="date" id="rs-date" class="w-full border border-rule rounded-sm px-3 py-2 text-sm" required />
-                </div>
-                <div>
-                  <label class="block text-[11px] uppercase tracking-[0.08em] text-muted mb-1.5">Start</label>
-                  <input type="time" id="rs-start" class="w-full border border-rule rounded-sm px-3 py-2 text-sm" required />
-                </div>
-                <div>
-                  <label class="block text-[11px] uppercase tracking-[0.08em] text-muted mb-1.5">End</label>
-                  <input type="time" id="rs-end" class="w-full border border-rule rounded-sm px-3 py-2 text-sm" required />
-                </div>
-              </div>
-              <label class="block text-[11px] uppercase tracking-[0.08em] text-muted mb-1.5">Reviewing Officer reason (required)</label>
-              <textarea id="rs-reason" rows="2" class="w-full border border-rule rounded-sm px-3 py-2 text-sm" required></textarea>
-              <p id="rs-err" class="text-xs text-clay mt-1 hidden">All fields are required.</p>
-            `,
-            footerHtml: `
-              <button type="button" data-cancel class="px-3 py-1.5 text-sm border border-rule rounded-sm">Cancel</button>
-              <button type="button" id="confirm-rs" class="px-3 py-1.5 text-sm bg-ink text-paper rounded-sm">Reschedule</button>
-            `,
-          });
-          document.querySelector('[data-cancel]')?.addEventListener('click', closeModal);
-          document.getElementById('confirm-rs')?.addEventListener('click', async () => {
-            const date = document.getElementById('rs-date')?.value;
-            const startTime = document.getElementById('rs-start')?.value;
-            const endTime = document.getElementById('rs-end')?.value;
-            const reason = document.getElementById('rs-reason')?.value?.trim();
-            if (!date || !startTime || !endTime || !reason) {
-              document.getElementById('rs-err')?.classList.remove('hidden');
-              return;
-            }
-            closeModal();
-            run(() => rescheduleBooking(id, { date, startTime, endTime, reason, notes: reason }), `New schedule proposed for ${booking.ref}. The requester was asked to respond.`);
-          });
-        });
-      }
-
-      if (canOverride && actionBar) {
-        actionBar.innerHTML = `
-          <p class="w-full text-xs text-muted mb-1">Only for urgent use of the venue. The requester and department manager are notified at once and this is logged.</p>
-          <button type="button" id="act-override" class="px-4 py-2 text-sm border border-clay text-clay rounded-sm hover:bg-clay/5">Emergency override</button>`;
-        document.getElementById('act-override').addEventListener('click', () => {
-          openModal({
-            title: 'Emergency override',
-            wide: true,
-            bodyHtml: `
-              <label ${lb}>What should happen to ${escapeHtml(booking.ref)}?</label>
-              <select id="ov-mode" ${fld}>
-                <option value="reschedule">Move it to another time</option>
-                <option value="cancel">Cancel it</option>
-              </select>
-              <div id="ov-when">
-                <p class="text-xs text-muted mt-3">Leave date and times empty to move it to the nearest free slot automatically.</p>
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div><label ${lb}>New date</label><input type="date" id="ov-date" ${fld} /></div>
-                  <div><label ${lb}>Start</label><input type="time" id="ov-start" ${fld} /></div>
-                  <div><label ${lb}>End</label><input type="time" id="ov-end" ${fld} /></div>
-                </div>
-              </div>
-              <label ${lb}>Reason (required)</label>
-              <textarea id="ov-reason" rows="3" maxlength="500" ${fld}></textarea>
-              <label class="mt-4 flex items-start gap-2 text-sm">
-                <input type="checkbox" id="ov-take" class="mt-1" />
-                <span>Also book this time for me now<br><span class="text-xs text-muted">Confirmed immediately in the same step, so nobody can take the freed time in between. The reason above is kept on your booking.</span></span>
-              </label>
-              <div id="ov-take-fields" class="hidden mt-2 grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div class="sm:col-span-2"><label ${lb}>What is it for?</label><input type="text" id="ov-purpose" maxlength="500" ${fld} /></div>
-                <div><label ${lb}>Attendees</label><input type="number" min="1" id="ov-attendees" value="1" ${fld} /></div>
-              </div>
-              <p id="ov-err" class="text-xs text-clay mt-2 hidden"></p>
-            `,
-            footerHtml: `${btnCancel}<button type="button" id="ov-ok" class="px-3 py-1.5 text-sm bg-clay text-paper rounded-sm">Apply override</button>`,
-          });
-          document.querySelector('[data-cancel]')?.addEventListener('click', closeModal);
-          const modeEl = document.getElementById('ov-mode');
-          document.getElementById('ov-take').addEventListener('change', (e) => {
-            document.getElementById('ov-take-fields').classList.toggle('hidden', !e.target.checked);
-          });
-          modeEl.addEventListener('change', () => {
-            document.getElementById('ov-when').classList.toggle('hidden', modeEl.value === 'cancel');
-          });
-          document.getElementById('ov-ok').addEventListener('click', async () => {
-            const err = document.getElementById('ov-err');
-            const fail = (m) => { err.textContent = m; err.classList.remove('hidden'); };
-            err.classList.add('hidden');
-            const mode = modeEl.value;
-            const reason = document.getElementById('ov-reason').value.trim();
-            const date = document.getElementById('ov-date').value;
-            const startTime = document.getElementById('ov-start').value;
-            const endTime = document.getElementById('ov-end').value;
-            if (!reason) return fail('A reason is required.');
-            const takeOver = document.getElementById('ov-take').checked;
-            const purpose = document.getElementById('ov-purpose').value.trim();
-            const attendees = Math.max(1, parseInt(document.getElementById('ov-attendees').value, 10) || 1);
-            if (takeOver && !purpose) return fail('Say what the venue is needed for.');
-            const given = [date, startTime, endTime].filter(Boolean).length;
-            if (mode === 'reschedule' && given !== 0 && given !== 3) return fail('Fill in the date, start and end — or leave all three empty.');
-            const btn = document.getElementById('ov-ok');
-            btn.disabled = true;
-            try {
-              const payload = mode === 'cancel' ? { mode, reason } : { mode, reason, ...(given === 3 ? { date, startTime, endTime } : {}) };
-              if (takeOver) Object.assign(payload, { takeOver: true, purpose, attendees });
-              const res = await emergencyOverride(id, payload);
+        // ---------- cancel (requester or Administrator, while the booking is still open)
+        if (a.canCancel) {
+          addBtn('act-cancel', 'btn-outline-danger', 'Cancel booking').addEventListener('click', () => {
+            const needsReason = ['Approved', 'Rescheduled'].includes(booking.status);
+            openModal({
+              title: 'Cancel this booking?',
+              bodyHtml: `<p style="margin:0">${h(booking.ref)} will be cancelled and the time will be released. This cannot be undone.</p>
+                ${field(needsReason ? 'Reason <span class="req">*</span>' : 'Reason (optional)', '<textarea id="cx-reason" rows="2" class="form-control"></textarea><span id="cx-err" class="form-error hidden">A reason is required for a confirmed booking.</span>')}`,
+              footerHtml: `<button type="button" data-cancel class="btn btn-outline">Keep booking</button><button type="button" id="cx-ok" class="btn btn-danger">Cancel booking</button>`,
+            });
+            document.querySelector('[data-cancel]')?.addEventListener('click', closeModal);
+            document.getElementById('cx-ok')?.addEventListener('click', () => {
+              const reason = document.getElementById('cx-reason')?.value?.trim() || '';
+              if (needsReason && !reason) { document.getElementById('cx-err').classList.remove('hidden'); return; }
               closeModal();
-              flash((mode === 'cancel'
-                ? `${booking.ref} was cancelled. The requester has been notified.`
-                : `${booking.ref} was moved. The requester has been notified.`)
-                + (res?.takeOverBooking?.ref ? ` The time is now booked for you (${res.takeOverBooking.ref}).` : ''), 'success');
-              location.reload();
+              run(() => cancelBooking(id, { reason }), `Booking ${booking.ref} was cancelled.`);
+            });
+          });
+        }
+
+        // ---------- book again (requester, closed bookings): copies the details, asks only for a new time
+        if (isOwner && ['Completed', 'Declined', 'Cancelled', 'Rejected by Manager', 'Expired'].includes(booking.status)) {
+          bar.insertAdjacentHTML('beforeend', `<a class="btn btn-outline" href="booking-form.html?from=${encodeURIComponent(booking.id)}">Book again</a>`);
+        }
+        if (!bar.children.length) bar.remove();
+
+        // ---------- weekly recurrence (requester, confirmed bookings)
+        if (isOwner && ['Approved', 'Rescheduled', 'Completed'].includes(booking.status)) {
+          document.getElementById('recurrence-slot').innerHTML = panel('Repeat weekly', `
+            <p class="muted" style="margin:0 0 10px">Create additional weekly copies of this booking (same time and venue). Conflicting dates are skipped.</p>
+            <div class="toolbar" style="align-items:flex-end">
+              <label><span class="form-label">Occurrences</span><input id="rec-count" type="number" min="2" max="52" value="4" class="form-control" style="width:90px" /></label>
+              <button type="button" id="rec-go" class="btn btn-primary">Create series</button>
+            </div>`);
+          document.getElementById('rec-go')?.addEventListener('click', async () => {
+            const n = Math.min(52, Math.max(2, Number(document.getElementById('rec-count')?.value || 4)));
+            try {
+              const res = await expandRecurrence(id, `FREQ=WEEKLY;COUNT=${n}`);
+              const created = res?.created ?? res?.ids?.length ?? 0;
+              toast(created ? `Created ${created} weekly booking(s).` : (res?.message || 'No additional dates created.'), created ? 'success' : 'error');
             } catch (e) {
-              btn.disabled = false;
-              fail(e.message || 'The override could not be applied.');
+              toast(e.message || 'Could not expand series.', 'error');
             }
           });
-        });
-      }
-
-      // Weekly recurrence (requester only, confirmed bookings)
-      if (isOwner && ['Approved', 'Rescheduled', 'Completed'].includes(booking.status)) {
-        const actions = document.getElementById('action-bar') || document.querySelector('.lg\\:col-span-3');
-        const wrap = document.createElement('div');
-        wrap.className = 'border border-rule rounded-sm p-5 mb-8';
-        wrap.innerHTML = `
-          <p class="text-[11px] uppercase tracking-[0.08em] text-muted mb-2">Repeat weekly</p>
-          <p class="text-sm text-muted mb-3">Create additional weekly copies of this booking (same time and venue). Conflicting dates are skipped.</p>
-          <div class="flex flex-wrap gap-2 items-end">
-            <div>
-              <label class="block text-[11px] uppercase tracking-[0.08em] text-muted mb-1" for="rec-count">Occurrences</label>
-              <input id="rec-count" type="number" min="2" max="52" value="4" class="w-24 border border-rule rounded-sm px-2 py-1.5 text-sm" />
-            </div>
-            <button type="button" id="rec-go" class="px-4 py-2 text-sm bg-accent text-paper rounded-sm">Create series</button>
-          </div>`;
-        const host = document.querySelector('.lg\\:col-span-3') || root;
-        host.appendChild(wrap);
-        document.getElementById('rec-go')?.addEventListener('click', async () => {
-          const n = Math.min(52, Math.max(2, Number(document.getElementById('rec-count')?.value || 4)));
-          const rule = `FREQ=WEEKLY;COUNT=${n}`;
-          try {
-            const res = await expandRecurrence(id, rule);
-            const created = res?.created ?? res?.ids?.length ?? 0;
-            toast(created ? `Created ${created} weekly booking(s).` : (res?.message || 'No additional dates created.'), created ? 'success' : 'error');
-          } catch (e) {
-            toast(e.message || 'Could not expand series.', 'error');
-          }
-        });
-      }
-
+        }
       } catch (renderErr) {
         console.error('[booking-details] render failed', renderErr);
         root.innerHTML = emptyState({
@@ -621,7 +515,6 @@
         });
         toast('Unable to display booking details.', 'error');
       }
-
     };
   </script>
 </body>

@@ -1,22 +1,48 @@
+/* Design tokens: white-dominant interface, blue accents. Change the palette here and the whole app follows. */
 :root {
-  --sidebar-w: 260px;
-  --topbar-h: 56px;
-  --bg: #f1f3f5;
+  /* Blue scale */
+  --blue-900: #1e3a8a;
+  --blue-800: #1e40af;
+  --blue-600: #2563eb;
+  --blue-500: #3b82f6;
+  --blue-100: #dbeafe;
+  --blue-50:  #eff6ff;
+  --blue-25:  #f5f9ff;
+
+  /* Surfaces & text */
+  --bg: #ffffff;
+  --bg-2: #f8fafc;
   --surface: #ffffff;
-  --text: #212529;
-  --text-muted: #6c757d;
-  --border: #dee2e6;
-  --primary: #212529;
-  --accent: #0d6efd;
-  --success: #198754;
-  --danger: #dc3545;
-  --warning: #fd7e14;
-  --sidebar-bg: #1a1d21;
-  --sidebar-text: #e9ecef;
-  --sidebar-muted: #adb5bd;
-  --sidebar-active: #0d6efd;
-  --radius: 8px;
-  --shadow: 0 0.125rem 0.25rem rgba(0,0,0,.075);
-  --shadow-sm: 0 1px 2px rgba(0,0,0,.05);
-  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --text: #1e293b;
+  --text-muted: #64748b;
+  --text-faint: #94a3b8;
+  --border: #e2e8f0;
+  --border-strong: #cbd5e1;
+
+  /* Semantic */
+  --primary: var(--blue-600);
+  --primary-hover: var(--blue-800);
+  --accent: var(--blue-600);
+  --success: #16a34a;
+  --success-bg: #dcfce7;
+  --success-fg: #166534;
+  --warning: #d97706;
+  --warning-bg: #fef3c7;
+  --warning-fg: #92400e;
+  --danger: #dc2626;
+  --danger-bg: #fee2e2;
+  --danger-fg: #991b1b;
+  --neutral-bg: #f1f5f9;
+  --neutral-fg: #475569;
+
+  /* Layout */
+  --sidebar-w: 232px;
+  --sidebar-w-collapsed: 60px;
+  --topbar-h: 52px;
+  --radius: 6px;
+  --radius-sm: 4px;
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, .05);
+  --shadow: 0 4px 14px rgba(15, 23, 42, .08);
+  --ring: 0 0 0 3px rgba(37, 99, 235, .18);
+  --font: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
