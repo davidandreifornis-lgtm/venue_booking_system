@@ -60,6 +60,35 @@ class RequirementOptions
     }
 
     /** Validate a requested list against active options. Returns [[optionId, name, qty], ...]. */
+    /**
+     * Permanently delete an option that nobody has ever requested.
+     * Once an option appears in a booking it is part of that booking's history, so it cannot be erased:
+     * set it to Inactive instead (it disappears from the booking form; old bookings keep it).
+     * Returns the deleted option's name.
+     */
+    public static function remove(int $id): string
+    {
+        $pdo = Database::pdo();
+        $s = $pdo->prepare('SELECT Name FROM dbo.RequirementOptions WHERE OptionId = ?');
+        $s->execute([$id]);
+        $name = $s->fetchColumn();
+        if ($name === false) {
+            Response::error('Option not found.', 404);
+        }
+        $c = $pdo->prepare('SELECT COUNT(DISTINCT BookingId) FROM dbo.BookingRequirements WHERE OptionId = ?');
+        $c->execute([$id]);
+        $used = (int)$c->fetchColumn();
+        if ($used > 0) {
+            Response::error(
+                '"' . $name . '" has been requested in ' . $used . ' booking' . ($used === 1 ? '' : 's')
+                . ', so it cannot be deleted without erasing that history. Set it to Inactive instead.',
+                409
+            );
+        }
+        $pdo->prepare('DELETE FROM dbo.RequirementOptions WHERE OptionId = ?')->execute([$id]);
+        return (string)$name;
+    }
+
     public static function normalize($reqs): array
     {
         if (!is_array($reqs) || !$reqs) {

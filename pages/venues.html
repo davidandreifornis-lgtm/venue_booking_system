@@ -23,7 +23,7 @@
     <div class="panel">
       <div class="filters">
         <div class="f grow"><span>Search</span><input class="form-control" id="v-q" type="search" placeholder="Name, location or facility…" aria-label="Search venues" /></div>
-        <div class="f"><span>Status</span><select class="form-control" id="v-status" aria-label="Status"><option value="">All</option><option value="Available">Available</option><option value="Inactive">Inactive</option><option value="Under maintenance">Under maintenance</option></select></div>
+        <div class="f"><span>Status</span><select class="form-control" id="v-status" aria-label="Status"><option value="">All</option><option value="Available">Available</option><option value="Inactive">Inactive</option><option value="Maintenance">Under maintenance</option></select></div>
       </div>
       <div id="venues-table"></div>
     </div>
@@ -35,7 +35,7 @@
     import { dataTable } from '../components/data-table.js';
     import { formModal, openModal, closeModal, confirm } from '../components/modal.js';
     import { toast } from '../components/toast.js';
-    import { escapeHtml } from '../js/utils.js';
+    import { escapeHtml, venueStatusLabel } from '../js/utils.js';
 
     let venues = [];
     let table = null;
@@ -46,7 +46,7 @@
     const statusBadgeHtml = (r) => {
       const st = stateOf(r);
       const cls = st === 'Available' ? 'badge-approved' : st === 'Inactive' ? 'badge-cancelled' : 'badge-pending';
-      return `<span class="badge ${cls}">${escapeHtml(st)}</span>`;
+      return `<span class="badge ${cls}">${escapeHtml(venueStatusLabel(st))}</span>`;
     };
 
     function filtered() {
@@ -236,7 +236,7 @@
             <div>
               <label class="block text-[11px] uppercase tracking-[0.08em] text-muted mb-1">Status</label>
               <select name="status" class="w-full border border-rule rounded-sm px-3 py-2 text-sm">
-                ${['Available', 'Under maintenance'].map((st) => `<option ${(venue?.status || 'Available') === st ? 'selected' : ''}>${st}</option>`).join('')}
+                ${[['Available', 'Available'], ['Maintenance', 'Under maintenance']].map(([v, label]) => `<option value="${v}" ${(venue?.status || 'Available') === v ? 'selected' : ''}>${label}</option>`).join('')}
               </select>
             </div>
           </div>

@@ -1,6 +1,15 @@
 # Changelog: UI/UX redesign and booking experience
 
-## Latest: "Stock is counted" removed (run `database/18_remove_stock_scope.sql`)
+## Latest additions
+- **Delete requirement options** (Requirement Options page, Delete button). An option that nobody has requested is deleted.
+  One that has been used in any booking cannot be deleted, because that would erase booking history; the page explains
+  this and offers to set it to **Inactive** instead. Works on hosts that block HTTP DELETE (uses `POST .../remove`).
+- **Fixed:** the venue form saved "Under maintenance", but the database only allows `Maintenance`, so saving that status
+  would have failed. The stored value is now `Maintenance` and people still read "Under maintenance".
+- **Demo data:** `database/98_demo_data.sql` adds your departments, the four venues, equipment options, demo logins for
+  every role and 18 sample bookings in every status (with history and notifications).
+
+## Earlier: "Stock is counted" removed (run `database/18_remove_stock_scope.sql`)
 - The **Stock is counted** setting (Shared / Separately in each venue) is gone from Requirement Options, the API and the
   booking form. A venue now starts with **no equipment**; you list what each room really has in its **Facilities /
   equipment** field.

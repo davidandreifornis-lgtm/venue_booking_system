@@ -137,4 +137,35 @@ final class BookingExperienceTest extends VbsTestCase
         $row->execute([$v]);
         $this->assertContains($row->fetchColumn(), [null, '']);
     }
+
+    // ---------------------------------------------------------------- deleting requirement options
+
+    public function test_an_option_nobody_requested_can_be_deleted(): void
+    {
+        $o = RequirementOptions::save(null, ['name' => 'BX Deletable', 'maxQuantity' => 1]);
+        $this->assertSame('BX Deletable', RequirementOptions::remove((int)$o['id']));
+        $left = $this->pdo->prepare('SELECT COUNT(*) FROM dbo.RequirementOptions WHERE OptionId = ?');
+        $left->execute([$o['id']]);
+        $this->assertSame(0, (int)$left->fetchColumn());
+    }
+
+    public function test_an_option_used_in_a_booking_cannot_be_deleted_so_history_is_kept(): void
+    {
+        $d = $this->mkDept('BX Dept 7');
+        $emp = $this->mkUser('Employee', 'bx7.emp', $d);
+        $v = $this->mkVenue('BX Hall 7');
+        $o = RequirementOptions::save(null, ['name' => 'BX Used Option', 'maxQuantity' => 2, 'totalStock' => 5]);
+        $b = $this->insertBooking($v, $emp['id'], $this->date(), '09:00', '10:00', 'Approved', $d);
+        RequirementOptions::attach($this->pdo, $b, [[$o['id'], 'BX Used Option', 1]]);
+
+        $this->assertRejected(fn() => RequirementOptions::remove((int)$o['id']), [409]);
+        $kept = $this->pdo->prepare('SELECT COUNT(*) FROM dbo.RequirementOptions WHERE OptionId = ?');
+        $kept->execute([$o['id']]);
+        $this->assertSame(1, (int)$kept->fetchColumn(), 'The option and the booking history must both survive.');
+    }
+
+    public function test_deleting_an_option_that_does_not_exist_is_a_404(): void
+    {
+        $this->assertRejected(fn() => RequirementOptions::remove(99999999), [404]);
+    }
 }

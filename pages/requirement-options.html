@@ -24,9 +24,9 @@
   </div>
   <script type="module">
     import '../js/app.js';
-    import { getRequirementOptions, createRequirementOption, updateRequirementOption } from '../js/api.js';
+    import { getRequirementOptions, createRequirementOption, updateRequirementOption, removeRequirementOption } from '../js/api.js';
     import { dataTable } from '../components/data-table.js';
-    import { formModal } from '../components/modal.js';
+    import { formModal, confirm } from '../components/modal.js';
     import { toast } from '../components/toast.js';
     import { escapeHtml } from '../js/utils.js';
 
@@ -43,7 +43,8 @@
             { key: 'totalStock', label: 'Stock', render: (r) => (r.totalStock == null ? 'Unlimited' : String(r.totalStock)) },
             { key: 'isActive', label: 'Status', render: (r) => (r.isActive ? 'Active' : 'Inactive') },
             { key: 'actions', label: 'Actions', sortable: false,
-              render: (r) => `<button type="button" class="text-accent hover:underline text-sm btn-edit" data-id="${r.id}">Edit</button>` },
+              render: (r) => `<button type="button" class="btn btn-outline btn-sm btn-edit" data-id="${r.id}">Edit</button>
+                <button type="button" class="btn btn-ghost btn-sm btn-delete" data-id="${r.id}" style="color:var(--danger)">Delete</button>` },
           ],
           rows: list,
           empty: { title: 'No options yet.' },
@@ -52,8 +53,41 @@
           e.stopPropagation();
           openEdit(list.find((o) => String(o.id) === b.dataset.id));
         }));
+        el.querySelectorAll('.btn-delete').forEach((b) => b.addEventListener('click', (e) => {
+          e.stopPropagation();
+          removeOption(list.find((o) => String(o.id) === b.dataset.id));
+        }));
       } catch (err) {
         toast(err.message || 'Unable to load options.', 'error');
+      }
+    }
+
+    async function removeOption(o) {
+      if (!o) return;
+      const ok = await confirm({
+        title: 'Delete option',
+        message: `Delete <b>${escapeHtml(o.name)}</b>? This cannot be undone. If it has already been requested in a booking it cannot be deleted; you can set it to Inactive instead.`,
+        confirmLabel: 'Delete', danger: true,
+      });
+      if (!ok) return;
+      try {
+        await removeRequirementOption(o.id);
+        toast(`"${o.name}" was deleted.`, 'success');
+        await load();
+      } catch (err) {
+        if (err.status !== 409) { toast(err.message || 'Could not delete the option.', 'error'); return; }
+        // In use: offer the safe alternative instead of just failing.
+        const inactive = await confirm({
+          title: 'This option is in use',
+          message: `${escapeHtml(err.message || 'It has been requested in bookings.')}<br><br>Set <b>${escapeHtml(o.name)}</b> to Inactive now?`,
+          confirmLabel: 'Set to Inactive',
+        });
+        if (!inactive) return;
+        try {
+          await updateRequirementOption(o.id, { name: o.name, description: o.description, maxQuantity: o.maxQuantity, sortOrder: o.sortOrder, totalStock: o.totalStock, isActive: false });
+          toast(`"${o.name}" is now Inactive. It no longer shows on the booking form.`, 'success');
+          await load();
+        } catch (e2) { toast(e2.message || 'Could not update the option.', 'error'); }
       }
     }
 

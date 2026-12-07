@@ -154,3 +154,8 @@ export function qsa(sel, root = document) {
 export function parseQuery() {
   return Object.fromEntries(new URLSearchParams(window.location.search));
 }
+
+/** Stored venue status -> what people read. (The database stores Available / Unavailable / Maintenance.) */
+export function venueStatusLabel(status) {
+  return status === 'Maintenance' ? 'Under maintenance' : (status || '');
+}

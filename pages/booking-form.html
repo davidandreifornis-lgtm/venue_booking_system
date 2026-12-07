@@ -167,7 +167,7 @@
   <script type="module">
     import '../js/app.js';
     import { getVenues, createBooking, getBooking, getRequirementOptions, getRequirementAvailability, getDepartments, setMyDepartment, getVenueAvailability } from '../js/api.js';
-    import { escapeHtml, debounce, formatDate, formatTime, parseQuery } from '../js/utils.js';
+    import { escapeHtml, debounce, formatDate, formatTime, parseQuery, venueStatusLabel } from '../js/utils.js';
     import { validateBookingForm } from '../js/validators.js';
     import { mountAvailabilityPicker, freeHoursInRange, fmtDuration, toMin } from '../components/availability-picker.js';
     import { toast } from '../components/toast.js';
@@ -299,7 +299,7 @@
         const free = state.venueFree.get(v.id);
         const tags = (v.facilities || []).slice(0, 5).map((f) => `<span class="tag">${escapeHtml(f)}</span>`).join('')
           + ((v.facilities || []).length > 5 ? `<span class="tag">+${v.facilities.length - 5}</span>` : '');
-        const status = bookable ? '<span class="tag green">Available</span>' : `<span class="tag red">${escapeHtml(v.status)}</span>`;
+        const status = bookable ? '<span class="tag green">Available</span>' : `<span class="tag red">${escapeHtml(venueStatusLabel(v.status))}</span>`;
         return `
           <div class="venue-card ${selected ? 'is-selected' : ''} ${fits ? '' : 'is-small'}" data-venue="${v.id}" role="radio" aria-checked="${selected}" tabindex="${bookable ? 0 : -1}" ${bookable ? '' : 'aria-disabled="true"'} style="${bookable ? '' : 'opacity:.6;cursor:not-allowed'}">
             <div class="vc-top">
@@ -381,7 +381,7 @@
           bodyHtml: `<div class="table-responsive"><table class="compare-table"><tr>${th('')}${rows.map((v) => th(escapeHtml(v.name))).join('')}</tr>
             <tr>${th('Capacity')}${td((v) => v.capacity)}</tr>
             <tr>${th('Location')}${td((v) => escapeHtml(v.location || '—'))}</tr>
-            <tr>${th('Status')}${td((v) => escapeHtml(v.status))}</tr>
+            <tr>${th('Status')}${td((v) => escapeHtml(venueStatusLabel(v.status)))}</tr>
             <tr>${th('Facilities')}${td((v) => (v.facilities || []).map(escapeHtml).join(', ') || '—')}</tr>
             <tr>${th('Free time, next 7 days')}${td((v) => (state.venueFree.get(v.id) == null ? '—' : state.venueFree.get(v.id) + ' h'))}</tr>
             <tr>${th('Fits ' + (attendees() || 'your group'))}${td((v) => (!attendees() ? '—' : v.capacity >= attendees() ? 'Yes' : 'No'))}</tr>

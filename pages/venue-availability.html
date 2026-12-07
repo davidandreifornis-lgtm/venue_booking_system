@@ -27,7 +27,7 @@
     import '../js/app.js';
     import { getVenues, getVenueAvailability } from '../js/api.js';
     import { freeHoursInRange } from '../components/availability-picker.js';
-    import { escapeHtml } from '../js/utils.js';
+    import { escapeHtml, venueStatusLabel } from '../js/utils.js';
     import { toast } from '../components/toast.js';
 
     const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -57,7 +57,7 @@
           return `
           <div class="venue-card" style="cursor:default">
             <div class="vc-top"><div style="min-width:0"><div class="vc-name">${escapeHtml(v.name)}</div>${v.location ? `<div class="vc-loc">${escapeHtml(v.location)}</div>` : ''}</div>
-              <span class="tag ${open ? 'green' : 'red'}">${escapeHtml(v.status || '—')}</span></div>
+              <span class="tag ${open ? 'green' : 'red'}">${escapeHtml(venueStatusLabel(v.status) || '—')}</span></div>
             ${v.description ? `<p class="vc-desc">${escapeHtml(v.description)}</p>` : ''}
             <div class="vc-meta"><span class="tag blue">Capacity ${v.capacity ?? '—'}</span>${fTag}</div>
             ${(v.facilities || []).length ? `<div class="vc-meta">${v.facilities.map((x) => `<span class="tag">${escapeHtml(x)}</span>`).join('')}</div>` : ''}

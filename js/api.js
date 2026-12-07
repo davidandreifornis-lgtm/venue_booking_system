@@ -280,6 +280,11 @@ export function getRequirementAvailability({ venueId, date, startTime, endTime }
 export function createRequirementOption(payload) {
   return request('POST', '/requirement-options', payload);
 }
+/** Delete an option nobody has requested yet (409 with an explanation if it is in use). POST works on hosts that block DELETE. */
+export function removeRequirementOption(id) {
+  return request('POST', `/requirement-options/${id}/remove`);
+}
+
 export function updateRequirementOption(id, payload) {
   return request('PUT', `/requirement-options/${id}`, payload);
 }

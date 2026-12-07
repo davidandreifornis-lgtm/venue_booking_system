@@ -55,11 +55,12 @@ export function makeState() {
     venues: [
       { id: 1, name: 'Boardroom', location: 'Floor 2', capacity: 12, description: 'Quiet room with a long table.', equipment: 'Projector, Whiteboard', facilities: ['Projector', 'Whiteboard'], status: 'Available', isActive: true },
       { id: 2, name: 'Training Room', location: 'Floor 1', capacity: 40, description: null, equipment: 'Projector', facilities: ['Projector'], status: 'Available', isActive: true },
-      { id: 3, name: 'Old Hall', location: 'Annex', capacity: 100, description: null, equipment: null, facilities: [], status: 'Under maintenance', isActive: true },
+      { id: 3, name: 'Old Hall', location: 'Annex', capacity: 100, description: null, equipment: null, facilities: [], status: 'Maintenance', isActive: true },
       { id: 4, name: 'Retired Room', location: 'Annex', capacity: 5, description: null, equipment: null, facilities: [], status: 'Unavailable', isActive: false },
     ],
     users: Object.values(USERS).map((u) => ({ ...u, isActive: true })),
     departments: [{ id: 1, name: 'Finance', managerId: 12, managerName: 'Mia Manager', isActive: true }, { id: 2, name: 'Operations', managerId: null, managerName: null, isActive: true }, { id: 3, name: 'ICT', isActive: true }],
+    options: [{ id: 1, name: 'Projector', description: 'HD projector', maxQuantity: 1, sortOrder: 1, isActive: true, totalStock: 3, usedInBookings: 2 }, { id: 2, name: 'Microphone', description: '', maxQuantity: 4, sortOrder: 2, isActive: true, totalStock: null, usedInBookings: 0 }],
     notifications: [
       { id: 1, title: 'Request validated', body: 'VB-2030-0003 was validated.', link: 'booking-details.html?id=3', isRead: false, createdAt: new Date().toISOString().slice(0, 19) },
       { id: 2, title: 'Booking approved', body: 'VB-2030-0004 was approved.', link: 'booking-details.html?id=4', isRead: true, createdAt: new Date().toISOString().slice(0, 19) },
@@ -144,7 +145,19 @@ export function makeFetch(state, user) {
     }
     if (path === '/departments') return json(200, state.departments);
     if (path === '/requirement-options/availability') return json(200, []);
-    if (path === '/requirement-options') return json(200, [{ id: 1, name: 'Projector', description: 'HD projector', maxQuantity: 1, totalStock: 3 }, { id: 2, name: 'Microphone', description: '', maxQuantity: 4, totalStock: null }]);
+    if (path === '/requirement-options' && method === 'GET') return json(200, state.options);
+    if ((m = path.match(/^\/requirement-options\/(\d+)\/remove$/)) && method === 'POST') {
+      const o = state.options.find((x) => x.id === Number(m[1]));
+      if (!o) return json(404, { message: 'Option not found.' });
+      if (o.usedInBookings) return json(409, { message: `"${o.name}" has been requested in ${o.usedInBookings} bookings, so it cannot be deleted without erasing that history. Set it to Inactive instead.` });
+      state.options = state.options.filter((x) => x.id !== o.id);
+      return json(200, { ok: true, removed: o.name });
+    }
+    if ((m = path.match(/^\/requirement-options\/(\d+)$/)) && method === 'PUT') {
+      const o = state.options.find((x) => x.id === Number(m[1]));
+      Object.assign(o, body);
+      return json(200, o);
+    }
     if (path === '/users') return json(200, state.users);
     if (path === '/notifications') return json(200, q.unread === '1' ? state.notifications.filter((n) => !n.isRead) : state.notifications);
     if ((m = path.match(/^\/notifications\/(\d+)\/read$/))) { state.notifications.find((n) => n.id === Number(m[1])).isRead = true; return { ok: true, status: 204, json: async () => null }; }

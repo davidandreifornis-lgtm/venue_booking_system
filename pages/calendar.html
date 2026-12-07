@@ -59,7 +59,7 @@
     import { openModal } from '../components/modal.js';
     import { bookingPhase, statusBadge } from '../components/status-badge.js';
     import { toast } from '../components/toast.js';
-    import { escapeHtml, formatDate, formatTime, parseQuery } from '../js/utils.js';
+    import { escapeHtml, formatDate, formatTime, parseQuery, venueStatusLabel } from '../js/utils.js';
 
     const pad = (n) => String(n).padStart(2, '0');
     const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -277,7 +277,7 @@
       try {
         const data = await getVenues();
         S.venues = (Array.isArray(data) ? data : data?.items || []).filter((v) => v.isActive !== false);
-        $('f-venue').innerHTML = S.venues.map((v) => `<option value="${v.id}">${escapeHtml(v.name)}${v.status !== 'Available' ? ` (${escapeHtml(v.status)})` : ''}</option>`).join('');
+        $('f-venue').innerHTML = S.venues.map((v) => `<option value="${v.id}">${escapeHtml(v.name)}${v.status !== 'Available' ? ` (${escapeHtml(venueStatusLabel(v.status))})` : ''}</option>`).join('');
         if (q.venueId && S.venues.some((v) => String(v.id) === String(q.venueId))) $('f-venue').value = q.venueId;
       } catch (err) { toast('Unable to load venues.', 'error'); }
       if (['Administrator', 'ReviewingOfficer'].includes(role())) {

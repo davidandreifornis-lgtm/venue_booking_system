@@ -12,7 +12,7 @@ pass on your machine. Nothing in section B is claimed as verified.
 | 2 | Front-end integrity: every page and module parses, every `import` resolves **and every imported name is really exported**, no page is truncated (`</html>`, matching `<script>` tags), no missing assets, no links to missing pages, sidebar links exist | `node tests/js/check-imports.mjs` (24 modules, 20 pages) | no problems |
 | 3 | Availability logic (free / booked / blocked / buffer gap / closed / past / pending, duration choices, free-hours maths) | `node tests/js/availability.test.mjs` | 10 pass |
 | 4 | Approval-progress logic (employee path, manager path, no-manager escalation, rejection, decline, reschedule, cancel) | `node tests/js/progress.test.mjs` | 9 pass |
-| 5 | **UI smoke test**: each page's real scripts run in jsdom against a **mocked API** (test-only fixtures in `tests/js/smoke/`) | `cd tests/js && npm install && node smoke/run.mjs` | **147 / 147 pass** |
+| 5 | **UI smoke test**: each page's real scripts run in jsdom against a **mocked API** (test-only fixtures in `tests/js/smoke/`) | `cd tests/js && npm install && node smoke/run.mjs` | **155 / 155 pass** |
 | 6 | Harness sanity (mutation test): deliberately broke a permission check, a list scope and a render path; the smoke test failed each time, then passed again after restoring | manual | 3 / 3 caught |
 | 7 | Multi-day blocked-period splitting and day iteration (new PHP logic) | extracted and run with `php -r` | correct |
 
@@ -56,7 +56,7 @@ are for, but they were not run here.
 1. **Apply migrations** `database/16_workflow_alignment.sql`, `database/17_booking_experience.sql` and `database/18_remove_stock_scope.sql` (existing databases, in that order).
 2. **Run the PHP test suites** against a `*_Test` database: `vendor/bin/phpunit`. New or changed:
    `tests/WorkflowSpecTest.php` (approval rules, from the previous task) and `tests/BookingExperienceTest.php`
-   (event title, availability details, pending requests, per-day windows, equipment stock shared across venues, no stock scope, new venue has no facilities). These were written and linted but **not executed**.
+   (event title, availability details, pending requests, per-day windows, equipment stock shared across venues, no stock scope, new venue has no facilities, deleting options keeps booking history). These were written and linted but **not executed**.
 3. **Real-browser pass** (Chrome or Edge, then a phone or devtools device mode). Widths worth checking: 1440, 1024, 768, 390.
    - [ ] Login works for all four roles and logout works; each role lands on its dashboard.
    - [ ] Sidebar collapse remembers its state; mobile drawer opens and closes.

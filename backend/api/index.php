@@ -266,6 +266,15 @@ function route(string $method, string $path, array $body): void
         ActivityLog::write($user['id'], $user['email'], 'requirement_option.update', 'settings', $m[1], null);
         Response::json(RequirementOptions::save((int)$m[1], $body));
     }
+    $isOptionRemove = (preg_match('#^/requirement-options/(\d+)$#', $path, $m) && $method === 'DELETE')
+        || (preg_match('#^/requirement-options/(\d+)/remove$#', $path, $m) && $method === 'POST');
+    if ($isOptionRemove) {
+        $user = Auth::requireUser();
+        Permissions::require($user, 'settings.manage');
+        $removed = RequirementOptions::remove((int)$m[1]);
+        ActivityLog::write($user['id'], $user['email'], 'requirement_option.delete', 'settings', $m[1], ['name' => $removed]);
+        Response::json(['ok' => true, 'removed' => $removed]);
+    }
 
     // Venues
     if ($path === '/venues' && $method === 'GET') {

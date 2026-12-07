@@ -294,6 +294,32 @@ const detail = async (id, user) => open('booking-details', user, { search: `?id=
   p.close();
 }
 {
+  // Deleting requirement options: unused -> deleted; used -> refused, then offered "Set to Inactive"
+  const state = makeState();
+  const p = await open('requirement-options', 'admin', { state });
+  const rowOf = (name) => [...p.$$('tbody tr')].find((tr) => tr.textContent.includes(name));
+  check('requirement options: every row has a Delete button', p.$$('.btn-delete').length === 2 && !!rowOf('Microphone').querySelector('.btn-delete'));
+  const modalBtn = (sel) => p.$(`.modal-panel ${sel}`);
+
+  click(rowOf('Microphone').querySelector('.btn-delete')); await sleep(80);
+  check('delete: asks for confirmation naming the option', /Delete option/.test(p.$('.modal-panel')?.textContent || '') && /Microphone/.test(p.$('.modal-panel').textContent));
+  click(modalBtn('[data-cancel]')); await sleep(40);
+  check('delete: cancel changes nothing', !state.calls.some((c) => /remove/.test(c.path)) && !!rowOf('Microphone'));
+
+  click(rowOf('Microphone').querySelector('.btn-delete')); await sleep(80);
+  click(modalBtn('[data-ok]')); await sleep(250);
+  check('delete: unused option is removed from the list', !rowOf('Microphone') && state.calls.some((c) => c.path === '/requirement-options/2/remove' && c.method === 'POST'));
+
+  click(rowOf('Projector').querySelector('.btn-delete')); await sleep(80);
+  click(modalBtn('[data-ok]')); await sleep(250);
+  check('delete: used option is refused with the reason and offers Inactive', /in use/.test(p.$('.modal-panel')?.textContent || '') && /cannot be deleted/.test(p.$('.modal-panel').textContent) && /Set to Inactive/.test(p.$('.modal-panel').textContent));
+  click(modalBtn('[data-ok]')); await sleep(250);
+  const put = state.calls.find((c) => c.method === 'PUT' && c.path === '/requirement-options/1');
+  check('delete: choosing Inactive updates the option instead (history kept)', !!put && put.body.isActive === false && put.body.name === 'Projector');
+  check('delete: the used option is still listed, now Inactive', !!rowOf('Projector') && /Inactive/.test(rowOf('Projector').textContent));
+  clean(p, 'requirement-options delete'); p.close();
+}
+{
   const state = makeState();
   state.venues.push({ id: 5, name: 'Empty Room', location: 'Annex', capacity: 6, description: null, equipment: null, facilities: [], status: 'Available', isActive: true });
   const p = await open('venues', 'admin', { state });
