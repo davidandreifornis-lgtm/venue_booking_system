@@ -222,8 +222,9 @@ export function updateVenue(id, payload) {
   return request('PUT', `/venues/${id}`, payload);
 }
 
-export function getVenueAvailability(id, from, to) {
-  return request('GET', `/venues/${id}/availability?from=${from}&to=${to}`);
+/** `exclude` = a booking id whose own slot should count as free (used while editing that booking). */
+export function getVenueAvailability(id, from, to, exclude) {
+  return request('GET', `/venues/${id}/availability?from=${from}&to=${to}${exclude ? `&exclude=${encodeURIComponent(exclude)}` : ''}`);
 }
 
 export function deactivateVenue(id) {
@@ -273,8 +274,8 @@ export async function deleteUser(id) {
 export function getRequirementOptions(all = false) {
   return request('GET', `/requirement-options${all ? '?all=1' : ''}`);
 }
-export function getRequirementAvailability({ venueId, date, startTime, endTime }) {
-  const q = new URLSearchParams({ venueId, date, startTime, endTime }).toString();
+export function getRequirementAvailability({ venueId, date, startTime, endTime, exclude }) {
+  const q = new URLSearchParams({ venueId, date, startTime, endTime, ...(exclude ? { exclude } : {}) }).toString();
   return request('GET', `/requirement-options/availability?${q}`);
 }
 export function createRequirementOption(payload) {
@@ -333,6 +334,18 @@ export function getActivityLogs(params = {}) {
 }
 
 // ── Settings ────────────────────────────────────────────
+/** Company logo (used on the PDF report). Upload = base64 data URL; the server checks type and size. */
+export const logoUrl = (v = '') => `${API_ENTRY}?r=${encodeURIComponent('/branding/logo')}${v ? '&v=' + encodeURIComponent(v) : ''}`;
+export function getLogoInfo() {
+  return request('GET', '/branding/logo/info');
+}
+export function uploadLogo({ data, fileName }) {
+  return request('PUT', '/branding/logo', { data, fileName });
+}
+export function resetLogo() {
+  return request('DELETE', '/branding/logo');
+}
+
 export function getSettings() {
   return request('GET', '/settings');
 }

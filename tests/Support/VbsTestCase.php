@@ -30,6 +30,10 @@ abstract class VbsTestCase extends TestCase
     protected function cleanup(): void
     {
         $p = $this->pdo;
+        // Migration 19 tables reference Bookings, so they go first (and are skipped when it has not been applied).
+        foreach (['BookingRevisionChanges', 'BookingRevisions'] as $t) {
+            $p->exec("IF OBJECT_ID(N'dbo.$t', N'U') IS NOT NULL DELETE FROM dbo.$t");
+        }
         foreach (['Notifications', 'BookingRequirements', 'BookingStatusHistory', 'Bookings', 'ActivityLogs'] as $t) {
             $p->exec("DELETE FROM dbo.$t");
         }

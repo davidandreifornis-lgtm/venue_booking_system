@@ -9,6 +9,7 @@ import { statusBadge, bookingPhase, statusLabel } from './status-badge.js';
 import { escapeHtml, formatDateShort, formatTime, formatDateTime } from '../js/utils.js';
 import { icon } from '../js/ui.js';
 import { toast } from './toast.js';
+import { openBookingDetails } from './detail-modal.js';
 
 export const GROUPS = [
   { key: 'pending', label: 'Pending', tone: 'amber', statuses: ['Pending Manager Validation', 'Pending HR Decision', 'Manager Validated', 'Revision Requested', 'Reschedule Proposed'] },
@@ -109,13 +110,11 @@ export async function mountBookingList({ container, scope = '', mode = 'all', in
 
   const columns = [
     { key: 'ref', label: 'Reference', className: 'ref', render: (r) => escapeHtml(r.ref || r.id || '—') },
-    { key: 'title', label: 'Event', sortValue: (r) => labelOf(r).toLowerCase(), render: (r) => `<div class="title" title="${escapeHtml(labelOf(r))}">${escapeHtml(labelOf(r))}</div>${r.eventType ? `<span class="sub">${escapeHtml(r.eventType)}</span>` : ''}` },
+    { key: 'title', label: 'Event', sortValue: (r) => labelOf(r).toLowerCase(), render: (r) => `<div class="title" title="${escapeHtml(labelOf(r))}">${escapeHtml(labelOf(r))}</div><span class="sub">${escapeHtml([r.venueName || r.venue, r.eventType].filter(Boolean).join(' · '))}</span>` },
     ...(showRequester ? [{ key: 'requesterName', label: 'Requester', sortValue: (r) => (r.requesterName || '').toLowerCase(), render: (r) => `${escapeHtml(r.requesterName || '—')}${r.department ? `<span class="sub">${escapeHtml(r.department)}</span>` : ''}` }] : []),
-    { key: 'venueName', label: 'Venue', sortValue: (r) => (r.venueName || '').toLowerCase(), render: (r) => escapeHtml(r.venueName || r.venue || '—') },
     { key: 'date', label: 'Date & time', sortValue: (r) => `${r.date || ''} ${r.startTime || ''}`, className: 'nowrap', render: (r) => `${escapeHtml(formatDateShort(r.date))}<span class="sub">${escapeHtml(formatTime(r.startTime))} – ${escapeHtml(formatTime(r.endTime))}</span>` },
     { key: 'status', label: 'Status', sortValue: (r) => r.status, render: (r) => statusBadge(r) },
-    { key: 'updatedAt', label: 'Last updated', className: 'nowrap', sortValue: (r) => r.updatedAt || r.createdAt || '', render: (r) => `<span class="muted">${escapeHtml(formatDateTime(r.updatedAt || r.createdAt))}</span>` },
-    { key: 'open', label: '', sortable: false, className: 'nowrap', render: (r) => `<a class="btn btn-outline btn-sm" href="booking-details.html?id=${encodeURIComponent(r.id)}">View</a>` },
+    { key: 'open', label: '', sortable: false, className: 'nowrap', render: (r) => `<button type="button" class="btn btn-outline btn-sm" data-more="${escapeHtml(String(r.id))}">See more</button>` },
   ];
 
   const table = dataTable({
@@ -124,8 +123,15 @@ export async function mountBookingList({ container, scope = '', mode = 'all', in
     rows: [],
     pageSize: 15,
     initialSort: { key: 'date', dir: 'desc' },
-    onRowClick: (row) => { window.location.href = `booking-details.html?id=${encodeURIComponent(row.id)}`; },
+    // Rows stay short; "See more" (or clicking the row) opens every detail in a modal. "Open" goes to the full page.
+    onRowClick: (row) => openBookingDetails(row.id),
     empty: { title: 'No bookings found', hint: 'Try changing or clearing the filters.' },
+  });
+
+  // The table is re-rendered often, so one delegated listener handles every "See more" button.
+  $('#bl-table').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-more]');
+    if (btn) openBookingDetails(btn.getAttribute('data-more'));
   });
 
   function apply() {

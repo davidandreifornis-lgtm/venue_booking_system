@@ -99,7 +99,7 @@ export function freeHoursInRange(cfg, days, blocks, from, to) {
   return Math.round((free / 60) * 10) / 10;
 }
 
-export function mountAvailabilityPicker(root, { onChange, onError } = {}) {
+export function mountAvailabilityPicker(root, { onChange, onError, excludeId = null } = {}) {
   const st = {
     venueId: null,
     cfg: null,
@@ -132,7 +132,7 @@ export function mountAvailabilityPicker(root, { onChange, onError } = {}) {
     st.error = '';
     render();
     try {
-      const data = await getVenueAvailability(st.venueId, from, to);
+      const data = await getVenueAvailability(st.venueId, from, to, excludeId);
       if (seq !== st.seq) return; // venue changed while loading
       st.cfg = data.config;
       for (const k of Object.keys(st.blocks)) if (k.startsWith(key)) delete st.blocks[k];

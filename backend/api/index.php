@@ -32,6 +32,7 @@ require_once __DIR__ . '/../lib/BookingService.php';
 require_once __DIR__ . '/../lib/NotificationService.php';
 require_once __DIR__ . '/../lib/MailService.php';
 require_once __DIR__ . '/../lib/ReportService.php';
+require_once __DIR__ . '/../lib/BrandingService.php';
 require_once __DIR__ . '/../lib/VenueScheduleService.php';
 require_once __DIR__ . '/../lib/RecurrenceService.php';
 require_once __DIR__ . '/../lib/BookingWorkflow.php';
@@ -165,6 +166,8 @@ function route(string $method, string $path, array $body): void
             }
             // What this user may do (the page builds its buttons from this, so frontend and backend cannot disagree).
             $b['actions'] = BookingService::actionsFor($user, $b);
+            // Every documented edit of this booking (requester revisions and emergency overrides), field by field.
+            $b['changeLog'] = BookingChangeService::forBooking($id);
             Response::json($b);
         }
         if ($method === 'PUT') {
@@ -243,7 +246,7 @@ function route(string $method, string $path, array $body): void
         Response::json(RequirementOptions::list($all));
     }
     if ($path === '/requirement-options/availability' && $method === 'GET') {
-        Auth::requireUser();
+        $user = Auth::requireUser();
         $vid = (int)($_GET['venueId'] ?? 0);
         $date = (string)($_GET['date'] ?? '');
         $st = (string)($_GET['startTime'] ?? '');
@@ -252,7 +255,17 @@ function route(string $method, string $path, array $body): void
         if ($vid < 1 || preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) !== 1 || !$okTime($st) || !$okTime($en) || substr($en, 0, 5) <= substr($st, 0, 5)) {
             Response::error('venueId, date, startTime and endTime are required.', 422);
         }
-        Response::json(RequirementOptions::availability($vid, $date, substr($st, 0, 5), substr($en, 0, 5)));
+        // While editing a booking, its own equipment must not count as taken (owner or someone who may see all bookings).
+        $exclude = null;
+        if (!empty($_GET['exclude']) && (int)$_GET['exclude'] > 0) {
+            $q = Database::pdo()->prepare('SELECT RequesterUserId FROM dbo.Bookings WHERE BookingId = ?');
+            $q->execute([(int)$_GET['exclude']]);
+            $owner = $q->fetchColumn();
+            if ($owner !== false && ((int)$owner === (int)$user['id'] || Permissions::can($user, 'booking.view_all'))) {
+                $exclude = (int)$_GET['exclude'];
+            }
+        }
+        Response::json(RequirementOptions::availability($vid, $date, substr($st, 0, 5), substr($en, 0, 5), $exclude));
     }
     if ($path === '/requirement-options' && $method === 'POST') {
         $user = Auth::requireUser();
@@ -328,7 +341,8 @@ function route(string $method, string $path, array $body): void
         Permissions::require($user, 'venue.view');
         $from = (string)($_GET['from'] ?? date('Y-m-d'));
         $to = (string)($_GET['to'] ?? date('Y-m-d', strtotime($from . ' +30 days')));
-        Response::json(BookingService::availability((int)$m[1], $from, $to, $user));
+        $exclude = isset($_GET['exclude']) && (int)$_GET['exclude'] > 0 ? (int)$_GET['exclude'] : null;
+        Response::json(BookingService::availability((int)$m[1], $from, $to, $user, $exclude));
     }
     if (preg_match('#^/venues/(\d+)$#', $path, $m) && $method === 'GET') {
         Auth::requireUser();
@@ -715,6 +729,7 @@ function route(string $method, string $path, array $body): void
 
             // History / activity
             $safeExec($pdo, 'UPDATE dbo.BookingHistory SET ChangedByUserId = NULL WHERE ChangedByUserId = ?', [$id], 'BookingHistory', 'ChangedByUserId');
+            $safeExec($pdo, 'UPDATE dbo.BookingRevisions SET ChangedByUserId = NULL WHERE ChangedByUserId = ?', [$id], 'BookingRevisions', 'ChangedByUserId');
             $safeExec($pdo, 'UPDATE dbo.ActivityLogs SET ActorUserId = NULL WHERE ActorUserId = ?', [$id], 'ActivityLogs', 'ActorUserId');
 
             // Notifications + sessions belonging to the removed user
@@ -900,6 +915,44 @@ function route(string $method, string $path, array $body): void
     }
 
     // Settings
+    // ---------- company logo (Settings -> Company logo; used on the PDF report) ----------
+    if ($path === '/branding/logo/info' && $method === 'GET') {
+        Auth::requireUser();
+        Response::json(BrandingService::info());
+    }
+    if ($path === '/branding/logo' && $method === 'GET') {
+        // Public on purpose: the sign-in page shows the company logo before anyone is logged in.
+        $bytes = BrandingService::logoBytes();
+        if ($bytes === '') {
+            Response::error('No logo is available.', 404);
+        }
+        $etag = '"' . md5($bytes) . '"';
+        header('ETag: ' . $etag);
+        header('Cache-Control: no-cache');   // always re-check, so a new logo shows up at once; 304 keeps it cheap
+        if (($_SERVER['HTTP_IF_NONE_MATCH'] ?? '') === $etag) {
+            http_response_code(304);
+            exit;
+        }
+        header('Content-Type: ' . BrandingService::contentType());
+        header('Content-Length: ' . strlen($bytes));
+        echo $bytes;
+        exit;
+    }
+    if ($path === '/branding/logo' && $method === 'PUT') {
+        $user = Auth::requireUser();
+        Permissions::require($user, 'settings.manage');
+        $info = BrandingService::save((string)($body['data'] ?? ''), isset($body['fileName']) ? (string)$body['fileName'] : null, (int)$user['id']);
+        ActivityLog::write($user['id'], $user['email'], 'branding.logo_update', 'settings', null, ['fileName' => $info['fileName'], 'size' => $info['size'], 'width' => $info['width'], 'height' => $info['height']]);
+        Response::json($info);
+    }
+    if ($path === '/branding/logo' && $method === 'DELETE') {
+        $user = Auth::requireUser();
+        Permissions::require($user, 'settings.manage');
+        $info = BrandingService::reset();
+        ActivityLog::write($user['id'], $user['email'], 'branding.logo_reset', 'settings', null, null);
+        Response::json($info);
+    }
+
     if ($path === '/settings' && $method === 'GET') {
         $user = Auth::requireUser();
         if ($user['role'] !== 'Administrator') {
@@ -1071,7 +1124,8 @@ function route(string $method, string $path, array $body): void
     if ($path === '/reports/export-pdf' && $method === 'GET') {
         $user = Auth::requireUser();
         Permissions::require($user, 'reports.view');
-        $pdf = ReportService::exportPdf($_GET);
+        $pdf = ReportService::exportPdf($_GET, $user);
+        ActivityLog::write($user['id'], $user['email'], 'report.export_pdf', 'report', null, ['from' => $_GET['from'] ?? null, 'to' => $_GET['to'] ?? null]);
         header('Content-Type: application/pdf');
         header('Content-Disposition: attachment; filename="' . $pdf['filename'] . '"');
         header('Content-Length: ' . strlen($pdf['bytes']));

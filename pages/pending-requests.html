@@ -51,6 +51,7 @@
     import { statusBadge } from '../components/status-badge.js';
     import { formatDateShort, formatDateTime, formatTime, escapeHtml } from '../js/utils.js';
     import { toast } from '../components/toast.js';
+    import { openBookingDetails, section } from '../components/detail-modal.js';
 
     const ATTENTION_HOURS = 48; // highlight requests that have waited this long at their current stage
 
@@ -98,27 +99,32 @@
         { key: 'ref', label: 'Reference', className: 'ref', render: (b) => escapeHtml(b.ref) },
         { key: 'title', label: 'Event', sortValue: (b) => (b.title || b.purpose || '').toLowerCase(), render: (b) => `<div class="title">${escapeHtml(b.title || b.purpose || '—')}</div>` },
         { key: 'requesterName', label: 'Requester', sortValue: (b) => (b.requesterName || '').toLowerCase(), render: (b) => `${escapeHtml(b.requesterName || '—')}<span class="sub">${escapeHtml(b.department || '')}</span>` },
-        { key: 'venueName', label: 'Venue', render: (b) => escapeHtml(b.venueName || '—') },
         { key: 'date', label: 'Schedule', className: 'nowrap', sortValue: (b) => `${b.date} ${b.startTime}`, render: (b) => `${escapeHtml(formatDateShort(b.date))}<span class="sub">${escapeHtml(formatTime(b.startTime))} – ${escapeHtml(formatTime(b.endTime))}</span>` },
-        { key: 'createdAt', label: 'Submitted', className: 'nowrap', render: (b) => `<span class="muted">${escapeHtml(formatDateTime(b.createdAt))}</span>` },
         { key: 'stage', label: 'Stage', sortValue: (b) => b.status, render: (b) => `${statusBadge(b)}<span class="sub">${escapeHtml(stageLabel(b.status))}</span>` },
         { key: 'wait', label: 'Waiting', className: 'nowrap', sortValue: (b) => hoursWaiting(b) ?? 0, render: (b) => {
             const h = hoursWaiting(b);
             const hot = (h ?? 0) >= ATTENTION_HOURS;
-            return `<span style="${hot ? 'color:var(--warning-fg);font-weight:600' : 'color:var(--text-muted)'}">${hot ? '⚠ ' : ''}${escapeHtml(waitLabel(h))}</span>`;
+            const cmp = isReviewer && (b.competing || []).length ? `<span class="sub" style="color:var(--danger-fg)">Competes with ${(b.competing || []).length} other</span>` : '';
+            return `<span style="${hot ? 'color:var(--warning-fg);font-weight:600' : 'color:var(--text-muted)'}">${hot ? '⚠ ' : ''}${escapeHtml(waitLabel(h))}</span>${cmp}`;
           } },
-        ...(isReviewer ? [{ key: 'competing', label: 'Same-time requests', sortable: false, render: (b) => {
-            const c = b.competing || [];
-            if (!c.length) return '<span class="muted">—</span>';
-            return `<span style="color:var(--danger-fg)">Competes with ${c.map((x) => escapeHtml(x.ref)).join(', ')}</span>${b.firstInLine ? '<span class="sub"><b>Reached review first</b></span>' : ''}`;
-          } }] : []),
-        { key: 'act', label: 'Action', sortable: false, render: (b) => `<a class="btn btn-primary btn-sm" href="booking-details.html?id=${encodeURIComponent(b.id)}">${b.status === 'Pending Manager Validation' ? 'Review &amp; validate' : 'Review &amp; decide'}</a>` },
+        { key: 'act', label: 'Action', sortable: false, className: 'nowrap', render: (b) => `<button type="button" class="btn btn-outline btn-sm" data-more="${escapeHtml(String(b.id))}">See more</button> <a class="btn btn-primary btn-sm" href="booking-details.html?id=${encodeURIComponent(b.id)}">${b.status === 'Pending Manager Validation' ? 'Review &amp; validate' : 'Review &amp; decide'}</a>` },
       ];
+
+      // "See more": everything about the request in a modal, including who it competes with for the same time.
+      const showMore = (bid) => {
+        const b = all.find((x) => String(x.id) === String(bid));
+        const c = (b?.competing || []);
+        const extra = isReviewer && c.length
+          ? section('competing', 'Requests for the same time', `<div class="dm-comments"><div class="dm-comment tone-bad"><div class="top"><span class="tag">Conflict</span></div><blockquote>${escapeHtml(`Competes with ${c.map((x) => x.ref).join(', ')}. ${b.firstInLine ? 'This request reached review first.' : 'Another request reached review first.'}`)}</blockquote></div></div>`, c.length)
+          : '';
+        openBookingDetails(bid, { extraHtml: extra });
+      };
+      el.addEventListener('click', (e) => { const m = e.target.closest('[data-more]'); if (m) showMore(m.getAttribute('data-more')); });
 
       const table = dataTable({
         container: el, columns, rows: [], pageSize: 15,
         rowClass: (b) => ((hoursWaiting(b) ?? 0) >= ATTENTION_HOURS ? 'row-flag' : ''),
-        onRowClick: (b) => { window.location.href = `booking-details.html?id=${encodeURIComponent(b.id)}`; },
+        onRowClick: (b) => showMore(b.id),
         empty: { title: 'Nothing is waiting for you', hint: 'New requests that need your action will appear here.' },
       });
 

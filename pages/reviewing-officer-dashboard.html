@@ -28,6 +28,7 @@
     import '../js/app.js';
     import { getBookings } from '../js/api.js';
     import { session } from '../js/auth.js';
+    import { reportExportPanel, bindReportExport } from '../components/report-export.js';
     import { load, counts, tile, panel, error, bookingItems, sortBy, upcoming, trend, trendChart, quickLinks, todayIso } from '../components/dashboard-kit.js';
 
     window.__pageInit = async function () {
@@ -49,8 +50,10 @@
         panel({ title: 'Requests awaiting final decision', link: 'pending-requests.html', linkLabel: 'Open queue', body: awaiting.error ? error(awaiting.error) : bookingItems([...awaiting.items].sort(sortBy.oldestWaiting), { limit: 8, empty: 'No requests are waiting for your decision.' }) }) +
         panel({ title: 'Recent decisions', link: 'all-bookings.html', body: all.error ? error(all.error) : bookingItems(decided, { limit: 6, empty: 'No decisions have been made yet.' }) });
       document.getElementById('side-col').innerHTML =
+        reportExportPanel() +
         panel({ title: 'Recently submitted', body: bookingItems([...awaiting.items].sort(sortBy.created), { limit: 4, empty: 'No new requests.' }) }) +
         panel({ title: 'Upcoming reservations', link: 'calendar.html', linkLabel: 'Calendar', body: bookingItems(upcoming(all.items), { limit: 6, empty: 'No upcoming reservations.' }) });
+      bindReportExport(document.getElementById('side-col'));
     };
   </script>
 </body>

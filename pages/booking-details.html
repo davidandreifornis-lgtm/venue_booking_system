@@ -31,10 +31,14 @@
     import { openModal, closeModal, confirm } from '../components/modal.js';
     import { toast, flash } from '../components/toast.js';
     import { mountAvailabilityPicker } from '../components/availability-picker.js';
+    import { openBookingDetails, bookingComments, bookingTeasers, kvGrid, commentCard, changeCard } from '../components/detail-modal.js';
+    import { openBookingEditor } from '../components/booking-editor.js';
 
     const h = escapeHtml;
     const kv = (k, v, span = false) => `<div${span ? ' style="grid-column:1/-1"' : ''}><div class="k">${h(k)}</div><div class="v">${v == null || v === '' ? '<span class="muted">—</span>' : v}</div></div>`;
     const panel = (title, body, extra = '') => `<section class="panel"><div class="panel-head"><h2>${h(title)}</h2>${extra}</div><div class="panel-body">${body}</div></section>`;
+    const moreBtn = (key, label = 'See more') => `<button type="button" class="btn btn-outline btn-sm sm-more" data-more="${key}">${label}</button>`;
+    const sumCard = (key, title, bodyHtml) => `<section class="panel sm-card"><div class="panel-head"><h2>${h(title)}</h2></div><div class="panel-body">${bodyHtml}<div style="margin-top:10px">${moreBtn(key)}</div></div></section>`;
     const cancelBtn = '<button type="button" data-cancel class="btn btn-outline">Cancel</button>';
     const field = (label, inner, hint = '') => `<label style="display:block;margin-top:12px"><span class="form-label">${label}</span>${inner}${hint ? `<span class="form-hint">${hint}</span>` : ''}</label>`;
 
@@ -83,6 +87,9 @@
         const title = booking.title || booking.purpose || 'Booking request';
         const reqs = Array.isArray(booking.requirements) ? booking.requirements : [];
         const proposal = booking.status === 'Reschedule Proposed' && booking.proposedDate;
+        const teasers = bookingTeasers(booking);
+        const allComments = bookingComments(booking);
+        const changeLog = Array.isArray(booking.changeLog) ? booking.changeLog : [];
 
         // ---------- notices
         let notices = '';
@@ -103,6 +110,9 @@
         }
         if (booking.status === 'Revision Requested' && isOwner) {
           notices += `<div class="notice warn" style="margin-bottom:12px"><div><b>Revision requested.</b> ${h(booking.managerNotes || booking.hrNotes || '')} Edit the request and resubmit it.</div></div>`;
+        }
+        if (booking.status === 'Reschedule Proposed' && booking.proposedDate) {
+          notices += `<div class="notice warn" style="margin-bottom:12px"><div><b>A new schedule has been proposed.</b> The original schedule stays until the requester accepts.</div></div>`;
         }
 
         // ---------- pending action text (right panel)
@@ -147,27 +157,18 @@
           ${notices}
           <div class="detail-layout">
             <div class="stack">
-              ${panel('Event information', `<div class="kv-2">${kv('Event title', h(booking.title || '—'))}${kv('Category', h(booking.eventType))}${kv('Attendees', h(String(booking.attendees ?? '—')))}${kv('Department', h(booking.department))}${kv('Purpose', h(booking.purpose), true)}</div>`)}
-              ${panel('Venue and schedule', `
-                <div class="kv-2">${kv('Venue', h(booking.venueName || booking.venue))}${kv('Date', h(formatDate(booking.date)))}${kv('Time', `${h(formatTime(booking.startTime))} – ${h(formatTime(booking.endTime))} <span class="muted">(${h(formatDuration(booking.startTime, booking.endTime))})</span>`)}</div>
-                ${proposal ? `
-                  <hr class="divider" />
-                  <div class="notice warn" style="margin-bottom:10px"><div><b>A new schedule has been proposed.</b> The original schedule stays in place until the requester accepts.${booking.proposalNotes ? ` Reason: ${h(booking.proposalNotes)}` : ''}</div></div>
-                  <div class="diff">
-                    <div><div class="t">Original</div><b>${h(formatDate(booking.date))}</b><br>${h(formatTime(booking.startTime))} – ${h(formatTime(booking.endTime))}</div>
-                    <div class="new"><div class="t">Proposed</div><b>${h(formatDate(booking.proposedDate))}</b><br>${h(formatTime(booking.proposedStartTime))} – ${h(formatTime(booking.proposedEndTime))}</div>
-                  </div>` : ''}`)}
-              ${panel('Requester', `<div class="kv-2">${kv('Name', h(booking.requesterName || booking.requester))}${kv('Department', h(booking.department))}${kv('Department manager', h(booking.departmentManager || booking.managerName))}</div>`)}
-              ${panel('Requirements and notes', `<div class="kv-2">
-                ${kv('Equipment / services', reqs.map((r) => h(r?.name || 'Item') + (Number(r?.quantity) > 1 ? ' ×' + h(String(r.quantity)) : '')).join(', '), true)}
-                ${kv('Special requirements', h(booking.additionalRequirements), true)}
-                ${booking.managerNotes ? kv('Manager notes', h(booking.managerNotes), true) : ''}
-                ${booking.hrNotes ? kv('Reviewing Officer notes', h(booking.hrNotes), true) : ''}
-                ${booking.declineReason ? kv('Decline reason', h(booking.declineReason), true) : ''}
-                ${booking.cancelReason ? kv('Cancellation reason', h(booking.cancelReason), true) : ''}
-              </div>`)}
-              ${panel('History', `<div id="timeline-root">${timeline(booking)}</div>
-                ${rescheduleHistory(booking) ? `<hr class="divider" /><h3 style="margin:0 0 8px;font-size:.85rem">Rescheduling history</h3>${rescheduleHistory(booking)}` : ''}`, '<span class="sub">Every change is recorded with who and when</span>')}
+              ${panel('Event', kvGrid([['Event title', booking.title], ['Category', booking.eventType], ['Attendees', booking.attendees], ['Department', booking.department], ['Purpose', booking.purpose, { full: true }]]))}
+              ${panel('Venue and schedule', kvGrid([['Venue', booking.venueName || booking.venue], ['Date', formatDate(booking.date)], ['Time', `${formatTime(booking.startTime)} – ${formatTime(booking.endTime)} (${formatDuration(booking.startTime, booking.endTime)})`]])
+                + (proposal ? `<div class="diff" style="margin-top:10px"><div><div class="t">Original</div><b>${h(formatDate(booking.date))}</b><br>${h(formatTime(booking.startTime))} – ${h(formatTime(booking.endTime))}</div>
+                  <div class="new"><div class="t">Proposed</div><b>${h(formatDate(booking.proposedDate))}</b><br>${h(formatTime(booking.proposedStartTime))} – ${h(formatTime(booking.proposedEndTime))}</div></div>` : ''))}
+              ${panel('Equipment and services', reqs.length
+                ? `<div class="dm-chips">${reqs.map((r) => `<span class="dm-chip">${h(r?.name || 'Item')}${Number(r?.quantity) > 1 ? ` <b>×${h(String(r.quantity))}</b>` : ''}</span>`).join('')}</div>`
+                : '<p class="dm-empty">No equipment or services were requested.</p>')}
+              ${allComments.length ? panel('Comments and decisions', `<div class="dm-comments">${allComments.map(commentCard).join('')}</div>`) : ''}
+              ${changeLog.length ? panel('Edits, revisions and overrides', changeLog.slice().reverse().map(changeCard).join('')) : ''}
+              ${sumCard('people', 'People', `<p class="sm-line">Requested by <b>${h(booking.requesterName || booking.requester || '—')}</b></p>
+                <p class="sm-hint">Manager: ${h(booking.departmentManager || booking.managerName || '—')}${booking.decidedBy ? ' · Decided by ' + h(booking.decidedBy) : ''}</p>`)}
+              ${sumCard('history', 'History', `<p class="sm-line">${h(teasers.history)}</p><p class="sm-hint">Every status change is recorded with who and when.</p>`)}
               <div id="recurrence-slot"></div>
             </div>
 
@@ -176,20 +177,14 @@
                 <div style="margin-bottom:10px">${statusBadge(booking)}</div>
                 <div class="kv-2" style="grid-template-columns:1fr">
                   ${kv('Pending action', pendingAction)}
-                  ${kv('Reviewing Officer', reviewer)}
-                  ${kv('Department manager', h(booking.departmentManager || booking.managerName))}
                   ${yourActions.length ? kv('You can', h(yourActions.join('; '))) : ''}
                 </div>`)}
               ${panel('Approval progress', approvalProgress(booking))}
-              ${panel('Important dates', `<div class="kv-2" style="grid-template-columns:1fr">
-                ${kv('Event date', `${h(formatDate(booking.date))}, ${h(formatTime(booking.startTime))}`)}
-                ${kv('Submitted', h(formatDateTime(booking.createdAt)))}
-                ${booking.validatedAt ? kv('Validated by manager', `${h(formatDateTime(booking.validatedAt))}${booking.validatedBy ? ' · ' + h(booking.validatedBy) : ''}`) : ''}
-                ${booking.decidedAt ? kv('Decision made', h(formatDateTime(booking.decidedAt))) : ''}
-                ${kv('Last updated', h(formatDateTime(booking.updatedAt)))}
-              </div>`)}
             </aside>
           </div>`;
+
+        // "See more" on People and History opens a modal with just that section.
+        root.querySelectorAll('[data-more]').forEach((btn) => btn.addEventListener('click', () => openBookingDetails(booking, { only: btn.dataset.more, page: false })));
 
         const bar = document.getElementById('action-bar');
         const addBtn = (idv, cls, label) => { bar.insertAdjacentHTML('beforeend', `<button type="button" id="${idv}" class="btn ${cls}">${label}</button>`); return document.getElementById(idv); };
@@ -330,135 +325,25 @@
         }
         if (a.canRevise) addBtn('act-edit', 'btn-primary', 'Edit &amp; resubmit').addEventListener('click', () => openEdit());
 
-        async function openEdit() {
-          let venueOptions = `<option value="${booking.venueId}">${h(booking.venueName || 'Current venue')}</option>`;
-          const venueCaps = new Map();
-          try {
-            const data = await getVenues({ status: 'Available' });
-            const list = Array.isArray(data) ? data : data?.items || [];
-            if (list.length) {
-              venueOptions = list.map((v) => {
-                const cap = v.capacity != null ? Number(v.capacity) : null;
-                if (cap != null) venueCaps.set(String(v.id), cap);
-                return `<option value="${v.id}"${String(v.id) === String(booking.venueId) ? ' selected' : ''}>${h(v.name || String(v.id))}${cap != null ? ` (capacity ${cap})` : ''}</option>`;
-              }).join('');
-            }
-          } catch (_) { /* keep single current-venue option */ }
-          const etOpts = ['Meeting', 'Training', 'Conference', 'Workshop', 'Social', 'Other'].map((t) => `<option value="${t}"${(booking.eventType || '') === t ? ' selected' : ''}>${t}</option>`).join('');
-          openModal({
-            title: 'Edit and resubmit', wide: true,
-            bodyHtml: `
-              <p class="muted" style="margin:0 0 6px">The same rules as a new request apply (capacity, hours, conflicts).</p>
-              <p id="e-err" class="form-error hidden"></p>
-              <div class="form-grid">
-                <div class="span-2"><span class="form-label">Event title</span><input id="e-title" class="form-control" value="${h(booking.title || '')}" maxlength="200" /></div>
-                <div><span class="form-label">Venue</span><select id="e-venue" class="form-control">${venueOptions}</select></div>
-                <div><span class="form-label">Category</span><select id="e-eventType" class="form-control"><option value="">Select…</option>${etOpts}</select></div>
-                <div><span class="form-label">Date</span><input id="e-date" type="date" class="form-control" value="${h(booking.date || '')}" /></div>
-                <div><span class="form-label">Attendees</span><input id="e-att" type="number" min="1" class="form-control" value="${Number(booking.attendees) || 1}" /><span id="e-cap-hint" class="form-hint"></span></div>
-                <div><span class="form-label">Start</span><input id="e-start" type="time" class="form-control" value="${h((booking.startTime || '').slice(0, 5))}" /></div>
-                <div><span class="form-label">End</span><input id="e-end" type="time" class="form-control" value="${h((booking.endTime || '').slice(0, 5))}" /></div>
-                <div class="span-2"><span class="form-label">Purpose</span><textarea id="e-purpose" rows="3" class="form-control">${h(booking.purpose || '')}</textarea></div>
-                <div class="span-2"><span class="form-label">Special requirements (optional)</span><textarea id="e-addl" rows="2" class="form-control">${h(booking.additionalRequirements || '')}</textarea></div>
-              </div>`,
-            footerHtml: `${cancelBtn}<button type="button" id="e-ok" class="btn btn-primary">Resubmit</button>`,
-          });
-          const showCapHint = () => {
-            const cap = venueCaps.get(String(document.getElementById('e-venue')?.value));
-            document.getElementById('e-cap-hint').textContent = cap != null ? `This venue holds up to ${cap} people.` : '';
-          };
-          document.getElementById('e-venue')?.addEventListener('change', showCapHint);
-          showCapHint();
-          document.querySelector('[data-cancel]')?.addEventListener('click', closeModal);
-          document.getElementById('e-ok')?.addEventListener('click', () => {
-            // Read values BEFORE closeModal(): closing removes the inputs from the DOM.
-            const v = (i) => document.getElementById(i)?.value ?? '';
-            const venueId = Number(v('e-venue') || 0);
-            const payload = {
-              title: v('e-title').trim(), venueId, date: v('e-date'), startTime: v('e-start'), endTime: v('e-end'),
-              eventType: v('e-eventType'), attendees: Number(v('e-att') || 1), purpose: v('e-purpose').trim(),
-              additionalRequirements: v('e-addl').trim() || null,
-            };
-            const cap = venueCaps.get(String(venueId));
-            const problems = [];
-            if (!venueId) problems.push('Select a venue.');
-            if (!payload.date) problems.push('Date is required.');
-            if (!payload.startTime || !payload.endTime) problems.push('Start and end time are required.');
-            if (payload.startTime && payload.endTime && payload.startTime >= payload.endTime) problems.push('End time must be after start time.');
-            if (!payload.eventType) problems.push('Category is required.');
-            if (!payload.purpose) problems.push('Purpose is required.');
-            if (!Number.isFinite(payload.attendees) || payload.attendees < 1) problems.push('Attendees must be at least 1.');
-            if (cap != null && payload.attendees > cap) problems.push(`${payload.attendees} attendees exceed this venue's capacity of ${cap}.`);
-            if (problems.length) {
-              const e = document.getElementById('e-err');
-              e.textContent = problems.join(' '); e.classList.remove('hidden');
-              toast(problems[0], 'error');
-              return;
-            }
-            closeModal();
-            run(() => resubmitBooking(id, payload), `${booking.ref} was resubmitted for review.`);
-          });
+        function openEdit() {
+          openBookingEditor({
+            booking, mode: 'revision',
+            submit: (payload) => resubmitBooking(id, payload),
+            onDone: () => { flash(`${booking.ref} was resubmitted for review. Your changes were recorded.`, 'success'); location.reload(); },
+          }).catch((e) => toast(e.message || 'Could not open the editor.', 'error'));
         }
 
-        // ---------- emergency override
+        // ---------- emergency override: edit the whole booking (or cancel it); every change is documented
         if (a.canOverride && booking.phase !== 'done') {
           addBtn('act-override', 'btn-outline-danger', 'Emergency override').addEventListener('click', () => {
-            openModal({
-              title: 'Emergency override', wide: true,
-              bodyHtml: `
-                <div class="notice warn"><div>Only for urgent use of the venue. The requester and department manager are notified at once and this is logged.</div></div>
-                ${field(`What should happen to ${h(booking.ref)}?`, '<select id="ov-mode" class="form-control"><option value="reschedule">Move it to another time</option><option value="cancel">Cancel it</option></select>')}
-                <div id="ov-when">
-                  <p class="form-hint">Leave date and times empty to move it to the nearest free slot automatically.</p>
-                  <div class="form-grid cols-3"><div><span class="form-label">New date</span><input type="date" id="ov-date" class="form-control" /></div>
-                  <div><span class="form-label">Start</span><input type="time" id="ov-start" class="form-control" /></div>
-                  <div><span class="form-label">End</span><input type="time" id="ov-end" class="form-control" /></div></div>
-                </div>
-                ${field('Reason <span class="req">*</span>', '<textarea id="ov-reason" rows="3" maxlength="500" class="form-control"></textarea>')}
-                <label class="check" style="margin-top:12px"><input type="checkbox" id="ov-take" />
-                  <span>Also book this time for me now<br><span class="form-hint">Confirmed in the same step so nobody can take the freed time in between.</span></span></label>
-                <div id="ov-take-fields" class="form-grid hidden" style="margin-top:8px">
-                  <div><span class="form-label">What is it for?</span><input type="text" id="ov-purpose" maxlength="500" class="form-control" /></div>
-                  <div><span class="form-label">Attendees</span><input type="number" min="1" id="ov-attendees" value="1" class="form-control" /></div>
-                </div>
-                <p id="ov-err" class="form-error hidden"></p>`,
-              footerHtml: `${cancelBtn}<button type="button" id="ov-ok" class="btn btn-danger">Apply override</button>`,
-            });
-            document.querySelector('[data-cancel]')?.addEventListener('click', closeModal);
-            const modeEl = document.getElementById('ov-mode');
-            document.getElementById('ov-take').addEventListener('change', (e) => document.getElementById('ov-take-fields').classList.toggle('hidden', !e.target.checked));
-            modeEl.addEventListener('change', () => document.getElementById('ov-when').classList.toggle('hidden', modeEl.value === 'cancel'));
-            document.getElementById('ov-ok').addEventListener('click', async () => {
-              const err = document.getElementById('ov-err');
-              const fail = (m) => { err.textContent = m; err.classList.remove('hidden'); };
-              err.classList.add('hidden');
-              const mode = modeEl.value;
-              const reason = document.getElementById('ov-reason').value.trim();
-              const date = document.getElementById('ov-date').value;
-              const startTime = document.getElementById('ov-start').value;
-              const endTime = document.getElementById('ov-end').value;
-              if (!reason) return fail('A reason is required.');
-              const takeOver = document.getElementById('ov-take').checked;
-              const purpose = document.getElementById('ov-purpose').value.trim();
-              const attendees = Math.max(1, parseInt(document.getElementById('ov-attendees').value, 10) || 1);
-              if (takeOver && !purpose) return fail('Say what the venue is needed for.');
-              const given = [date, startTime, endTime].filter(Boolean).length;
-              if (mode === 'reschedule' && given !== 0 && given !== 3) return fail('Fill in the date, start and end, or leave all three empty.');
-              const btn = document.getElementById('ov-ok');
-              btn.disabled = true;
-              try {
-                const payload = mode === 'cancel' ? { mode, reason } : { mode, reason, ...(given === 3 ? { date, startTime, endTime } : {}) };
-                if (takeOver) Object.assign(payload, { takeOver: true, purpose, attendees });
-                const res = await emergencyOverride(id, payload);
-                closeModal();
-                flash((mode === 'cancel' ? `${booking.ref} was cancelled. The requester has been notified.` : `${booking.ref} was moved. The requester has been notified.`)
-                  + (res?.takeOverBooking?.ref ? ` The time is now booked for you (${res.takeOverBooking.ref}).` : ''), 'success');
+            openBookingEditor({
+              booking, mode: 'override',
+              submit: (payload) => emergencyOverride(id, payload),
+              onDone: (res) => {
+                flash(`${booking.ref} was updated. The requester has been notified and the change is documented.` + (res?.takeOverBooking?.ref ? ` The time is now booked for you (${res.takeOverBooking.ref}).` : ''), 'success');
                 location.reload();
-              } catch (e) {
-                btn.disabled = false;
-                fail(e.message || 'The override could not be applied.');
-              }
-            });
+              },
+            }).catch((e) => toast(e.message || 'Could not open the editor.', 'error'));
           });
         }
 

@@ -8,6 +8,7 @@ require_once __DIR__ . '/RequirementOptions.php';
 require_once __DIR__ . '/VenueScheduleService.php';
 require_once __DIR__ . '/BookingWorkflow.php';
 require_once __DIR__ . '/Permissions.php';
+require_once __DIR__ . '/BookingChangeService.php';
 
 class BookingService
 {
@@ -613,6 +614,69 @@ $conflict = self::findConflict(
         return $row ?: null;
     }
 
+    /**
+     * The active Manager who validates requests for a department.
+     * Priority:
+     *   1. the department's official manager (Departments.ManagerUserId) when active and a Manager
+     *   2. $payloadMgr (the id the form sent) when it points to an active Manager
+     *   3. any active Manager whose Users.DepartmentId matches
+     * With no department only rule 2 applies. Returns null when nobody qualifies.
+     * @param mixed $deptId
+     */
+    private static function resolveDepartmentManager(PDO $pdo, $deptId, int $payloadMgr = 0): ?int
+    {
+        $mgrId = null;
+        if ($deptId) {
+            // 1) Official department manager (must be active Manager)
+            $q = $pdo->prepare(
+                "SELECT d.ManagerUserId
+                 FROM dbo.Departments d
+                 INNER JOIN dbo.Users u ON u.UserId = d.ManagerUserId
+                 INNER JOIN dbo.Roles r ON r.RoleId = u.RoleId
+                 WHERE d.DepartmentId = ? AND d.IsActive = 1
+                   AND u.IsActive = 1 AND r.RoleCode = 'Manager'"
+            );
+            $q->execute([$deptId]);
+            $official = (int)$q->fetchColumn() ?: null;
+            if ($official) {
+                $mgrId = $official;
+            }
+
+            // 2) Accept form value only if it points to an active Manager
+            if (!$mgrId && $payloadMgr > 0) {
+                $q = $pdo->prepare(
+                    "SELECT u.UserId FROM dbo.Users u
+                     INNER JOIN dbo.Roles r ON r.RoleId = u.RoleId
+                     WHERE u.UserId = ? AND u.IsActive = 1 AND r.RoleCode = 'Manager'"
+                );
+                $q->execute([$payloadMgr]);
+                $mgrId = (int)$q->fetchColumn() ?: null;
+            }
+
+            // 3) Fallback: any active Manager in that department
+            if (!$mgrId) {
+                $q = $pdo->prepare(
+                    "SELECT TOP 1 u.UserId FROM dbo.Users u
+                     INNER JOIN dbo.Roles r ON r.RoleId = u.RoleId
+                     WHERE r.RoleCode = 'Manager' AND u.IsActive = 1 AND u.DepartmentId = ?
+                     ORDER BY u.UserId"
+                );
+                $q->execute([$deptId]);
+                $mgrId = (int)$q->fetchColumn() ?: null;
+            }
+        } elseif ($payloadMgr > 0) {
+            // No department resolved, but form sent a manager id - still try to use it if valid
+            $q = $pdo->prepare(
+                "SELECT u.UserId FROM dbo.Users u
+                 INNER JOIN dbo.Roles r ON r.RoleId = u.RoleId
+                 WHERE u.UserId = ? AND u.IsActive = 1 AND r.RoleCode = 'Manager'"
+            );
+            $q->execute([$payloadMgr]);
+            $mgrId = (int)$q->fetchColumn() ?: null;
+        }
+        return $mgrId;
+    }
+
     public static function create(array $user, array $payload): array
     {
         $errors = self::validatePayload($payload, null, $user);
@@ -653,61 +717,9 @@ $conflict = self::findConflict(
             }
 
             // Resolve DepartmentManagerId reliably (do not fully trust a missing/zero form value).
-            // Priority:
-            //   1. Official Departments.ManagerUserId when that user is active and has Manager role
-            //   2. Payload departmentManagerId when valid
-            //   3. Any active Manager whose Users.DepartmentId matches
-            $mgrId = null;
+            // See resolveDepartmentManager() for the priority order.
             $payloadMgr = isset($payload['departmentManagerId']) ? (int)$payload['departmentManagerId'] : 0;
-
-            if ($deptId) {
-                // 1) Official department manager (must be active Manager)
-                $q = $pdo->prepare(
-                    "SELECT d.ManagerUserId
-                     FROM dbo.Departments d
-                     INNER JOIN dbo.Users u ON u.UserId = d.ManagerUserId
-                     INNER JOIN dbo.Roles r ON r.RoleId = u.RoleId
-                     WHERE d.DepartmentId = ? AND d.IsActive = 1
-                       AND u.IsActive = 1 AND r.RoleCode = 'Manager'"
-                );
-                $q->execute([$deptId]);
-                $official = (int)$q->fetchColumn() ?: null;
-                if ($official) {
-                    $mgrId = $official;
-                }
-
-                // 2) Accept form value only if it points to an active Manager
-                if (!$mgrId && $payloadMgr > 0) {
-                    $q = $pdo->prepare(
-                        "SELECT u.UserId FROM dbo.Users u
-                         INNER JOIN dbo.Roles r ON r.RoleId = u.RoleId
-                         WHERE u.UserId = ? AND u.IsActive = 1 AND r.RoleCode = 'Manager'"
-                    );
-                    $q->execute([$payloadMgr]);
-                    $mgrId = (int)$q->fetchColumn() ?: null;
-                }
-
-                // 3) Fallback: any active Manager in that department
-                if (!$mgrId) {
-                    $q = $pdo->prepare(
-                        "SELECT TOP 1 u.UserId FROM dbo.Users u
-                         INNER JOIN dbo.Roles r ON r.RoleId = u.RoleId
-                         WHERE r.RoleCode = 'Manager' AND u.IsActive = 1 AND u.DepartmentId = ?
-                         ORDER BY u.UserId"
-                    );
-                    $q->execute([$deptId]);
-                    $mgrId = (int)$q->fetchColumn() ?: null;
-                }
-            } elseif ($payloadMgr > 0) {
-                // No department resolved, but form sent a manager id — still try to use it if valid
-                $q = $pdo->prepare(
-                    "SELECT u.UserId FROM dbo.Users u
-                     INNER JOIN dbo.Roles r ON r.RoleId = u.RoleId
-                     WHERE u.UserId = ? AND u.IsActive = 1 AND r.RoleCode = 'Manager'"
-                );
-                $q->execute([$payloadMgr]);
-                $mgrId = (int)$q->fetchColumn() ?: null;
-            }
+            $mgrId = self::resolveDepartmentManager($pdo, $deptId, $payloadMgr);
 
             // Never route a request to the requester as their own manager.
             if ($mgrId && (int)$mgrId === (int)$user['id']) {
@@ -1320,7 +1332,12 @@ $conflict = self::findConflict(
         return self::getById($id);
     }
 
-    /** Requester edits and resubmits after a revision request. Same validation rules as create. */
+    /**
+     * Requester edits the WHOLE booking and resubmits it after a revision request.
+     * Editable: title, category, purpose, attendees, department, venue, date, time, equipment and special requirements.
+     * The same rules as a new request apply (capacity, hours, conflicts, stock, lead days).
+     * Every change is documented: a status-history line, one dbo.BookingRevisions row and one row per changed field.
+     */
     public static function resubmit(array $user, int $id, array $payload): array
     {
         $b = self::getById($id);
@@ -1341,6 +1358,8 @@ $conflict = self::findConflict(
         $m['attendees'] = max(1, (int)($m['attendees'] ?? $b['attendees'] ?? 1));
         $m['purpose'] = trim((string)($m['purpose'] ?? ''));
         $m['date'] = substr((string)($m['date'] ?? ''), 0, 10);
+        $m['title'] = array_key_exists('title', $payload) ? self::clip(trim((string)$payload['title']), 200) : (string)($b['title'] ?? '');
+        $note = self::clip(trim((string)($payload['note'] ?? $payload['reason'] ?? '')), 900);
 
         // Same rules as the original booking form (hours, capacity, lead days, schedule, etc.)
         $errors = self::validatePayload($m, $id, $user);
@@ -1363,79 +1382,179 @@ $conflict = self::findConflict(
             );
         }
 
-        $next = $user['role'] === 'Manager' ? self::STATUS_PENDING_HR : self::STATUS_PENDING_MANAGER;
         $pdo = Database::pdo();
-        $extra = '';
-        $params = [
-            (int)$m['venueId'],
-            $m['date'],
-            self::normalizeTime($m['startTime']),
-            self::normalizeTime($m['endTime']),
-            $m['purpose'],
-            $m['eventType'] ?? null,
-            $m['attendees'],
-            isset($m['additionalRequirements']) ? (string)$m['additionalRequirements'] : null,
-            $next,
-        ];
-        if (self::hasColumn($pdo, 'Bookings', 'StageEnteredAt')) {
-            $extra = ', StageEnteredAt = SYSUTCDATETIME(), ReminderCount = 0, LastReminderAt = NULL, IsOverdue = 0, ManagerViewedAt = NULL, HrViewedAt = NULL';
-            if ($next === self::STATUS_PENDING_HR && self::hasColumn($pdo, 'Bookings', 'ReachedHrAt')) {
-                $extra .= ', ReachedHrAt = SYSUTCDATETIME()';
-            }
-        }
-        $pdo->prepare(
-            "UPDATE dbo.Bookings SET VenueId = ?, BookingDate = ?, StartTime = ?, EndTime = ?, Purpose = ?, EventType = ?,
-                Attendees = ?, AdditionalRequirements = ?, Status = ?, UpdatedAt = SYSUTCDATETIME(){$extra} WHERE BookingId = ?"
-        )->execute(array_merge($params, [$id]));
-        if (array_key_exists('title', $m)) {
-            self::saveTitle($pdo, $id, $m['title']);
-        }
-
-        // Audit trail: record what actually changed
-        $changes = [];
-        if ((int)$b['venueId'] !== (int)$m['venueId']) {
-            $changes[] = 'venue updated';
-        }
-        if (($b['date'] ?? '') !== $m['date']) {
-            $changes[] = 'date ' . ($b['date'] ?? '') . ' → ' . $m['date'];
-        }
-        $oldStart = self::normalizeTime((string)($b['startTime'] ?? ''));
-        $oldEnd = self::normalizeTime((string)($b['endTime'] ?? ''));
+        $reqItems = self::resolveRequirements($b, array_key_exists('requirements', $payload) ? $payload['requirements'] : null);
         $newStart = self::normalizeTime($m['startTime']);
         $newEnd = self::normalizeTime($m['endTime']);
-        if ($oldStart !== $newStart || $oldEnd !== $newEnd) {
-            $changes[] = "time {$oldStart}-{$oldEnd} → {$newStart}-{$newEnd}";
+        $stockErr = RequirementOptions::checkStock($reqItems, (int)$m['venueId'], $m['date'], $newStart, $newEnd, $id);
+        if ($stockErr) {
+            Response::error($stockErr, 409);
         }
-        if ((int)($b['attendees'] ?? 0) !== (int)$m['attendees']) {
-            $changes[] = 'attendees ' . ($b['attendees'] ?? '') . ' → ' . $m['attendees'];
-        }
-        if (trim((string)($b['purpose'] ?? '')) !== $m['purpose']) {
-            $changes[] = 'purpose updated';
-        }
-        if (($b['eventType'] ?? null) !== ($m['eventType'] ?? null)) {
-            $changes[] = 'event type updated';
-        }
-        $reason = $changes
-            ? ('Revised and resubmitted: ' . implode('; ', $changes))
-            : 'Revised and resubmitted (details confirmed)';
 
-        self::history($pdo, $id, self::STATUS_REVISION, $next, $user['id'], self::clip($reason, 1000));
+        // Department (and therefore who validates it) may change too.
+        $dept = self::departmentChange($pdo, $b, $payload);
+        $deptId = $dept['id'];
+        $role = (string)($user['role'] ?? '');
+        $bypass = null;
+        if ($role === 'Manager' || in_array($role, ['ReviewingOfficer', 'Administrator'], true)) {
+            $mgrId = null;
+            $next = self::STATUS_PENDING_HR;
+        } else {
+            $mgrId = $dept['changed']
+                ? self::resolveDepartmentManager($pdo, $deptId, 0)
+                : (self::resolveDepartmentManager($pdo, $deptId, (int)($b['departmentManagerId'] ?? 0)));
+            if ($mgrId && (int)$mgrId === (int)$user['id']) {
+                $mgrId = null;
+            }
+            if ($mgrId) {
+                $next = self::STATUS_PENDING_MANAGER;
+            } else {
+                $next = self::STATUS_PENDING_HR;
+                $bypass = 'No active department manager is assigned; manager validation was bypassed and the revised request went straight to the Reviewing Officer.';
+            }
+        }
+        BookingWorkflow::assertTransition($b['status'], $next, 'resubmit');
+        if ($next === self::STATUS_PENDING_HR && !self::eligibleDeciderIds((int)$user['id'])) {
+            Response::error('No independent Reviewing Officer is available to decide this request, so it was not resubmitted. Ask an Administrator to activate another Reviewing Officer.', 409);
+        }
+
+        // What actually changes (before / after), computed from the values that are about to be written.
+        $venueName = self::venueName($pdo, (int)$m['venueId']) ?? $b['venueName'];
+        $before = BookingChangeService::snapshot($b);
+        $after = BookingChangeService::snapshotFromValues([
+            'title' => $m['title'], 'eventType' => $m['eventType'] ?? null, 'purpose' => $m['purpose'],
+            'attendees' => $m['attendees'], 'department' => $dept['name'], 'venue' => $venueName,
+            'date' => $m['date'], 'startTime' => $newStart, 'endTime' => $newEnd,
+            'requirements' => $reqItems, 'remarks' => $m['additionalRequirements'] ?? null,
+        ]);
+        $changes = BookingChangeService::diff($before, $after);
+
+        $sets = 'VenueId = ?, BookingDate = ?, StartTime = ?, EndTime = ?, Purpose = ?, EventType = ?, Attendees = ?,
+                 AdditionalRequirements = ?, DepartmentId = ?, DepartmentManagerId = ?, Status = ?, UpdatedAt = SYSUTCDATETIME()';
+        $params = [
+            (int)$m['venueId'], $m['date'], $newStart, $newEnd, $m['purpose'], $m['eventType'] ?? null, $m['attendees'],
+            isset($m['additionalRequirements']) && trim((string)$m['additionalRequirements']) !== '' ? (string)$m['additionalRequirements'] : null,
+            $deptId, $mgrId ?: null, $next,
+        ];
+        if (self::hasColumn($pdo, 'Bookings', 'EventTitle')) {
+            $sets .= ', EventTitle = ?';
+            $params[] = $m['title'] !== '' ? $m['title'] : null;
+        }
+        if (self::hasColumn($pdo, 'Bookings', 'StageEnteredAt')) {
+            $sets .= ', StageEnteredAt = SYSUTCDATETIME(), ReminderCount = 0, LastReminderAt = NULL, IsOverdue = 0, ManagerViewedAt = NULL, HrViewedAt = NULL';
+            if ($next === self::STATUS_PENDING_HR && self::hasColumn($pdo, 'Bookings', 'ReachedHrAt')) {
+                $sets .= ', ReachedHrAt = SYSUTCDATETIME()';
+            }
+        }
+        if ($bypass !== null && self::hasColumn($pdo, 'Bookings', 'BypassReason')) {
+            $sets .= ', BypassReason = ?';
+            $params[] = $bypass;
+        }
+
+        $summary = $changes ? BookingChangeService::summarize($changes, 700) : 'details confirmed, nothing was changed';
+        $reason = 'Revised and resubmitted: ' . $summary . ($note !== '' ? ' | Note to reviewer: ' . $note : '');
+
+        $pdo->beginTransaction();
+        try {
+            // Re-check inside the transaction so two people cannot take the same time.
+            if (self::findConflict((int)$m['venueId'], $m['date'], $newStart, $newEnd, $id)) {
+                $pdo->rollBack();
+                Response::error('This venue was just booked for that time. Choose another time.', 409);
+            }
+            $upd = $pdo->prepare("UPDATE dbo.Bookings SET {$sets} WHERE BookingId = ? AND Status = ?");
+            $upd->execute(array_merge($params, [$id, self::STATUS_REVISION]));
+            if ($upd->rowCount() !== 1) {
+                $pdo->rollBack();
+                Response::error('This booking was changed by someone else. Reload and try again.', 409);
+            }
+            if (array_key_exists('requirements', $payload)) {
+                $pdo->prepare('DELETE FROM dbo.BookingRequirements WHERE BookingId = ?')->execute([$id]);
+                RequirementOptions::attach($pdo, $id, $reqItems);
+            }
+            self::history($pdo, $id, self::STATUS_REVISION, $next, $user['id'], self::clip($reason, 1000));
+            BookingChangeService::record($pdo, $id, BookingChangeService::TYPE_REVISION, 'Edited', $user, $note, self::STATUS_REVISION, $next, $changes);
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+
         ActivityLog::write($user['id'], $user['email'], 'booking.resubmit', 'booking', (string)$id, [
+            'ref' => $b['ref'],
             'changes' => $changes,
-            'venueId' => (int)$m['venueId'],
-            'date' => $m['date'],
-            'startTime' => $newStart,
-            'endTime' => $newEnd,
-            'attendees' => $m['attendees'],
+            'note' => $note !== '' ? $note : null,
+            'nextStatus' => $next,
         ]);
 
-        if ($b['departmentManagerId'] && $next === self::STATUS_PENDING_MANAGER) {
-            NotificationService::notify($b['departmentManagerId'], 'Request resubmitted', $b['ref'] . ' was revised.', 'booking-details.html?id=' . $id);
+        $what = $changes ? ' Changed: ' . BookingChangeService::labels($changes) . '.' : '';
+        if ($mgrId && $next === self::STATUS_PENDING_MANAGER) {
+            NotificationService::notify((int)$mgrId, 'Request resubmitted', self::clip($b['ref'] . ' was revised and is awaiting your validation.' . $what . ($note !== '' ? ' Note: ' . $note : ''), 900), 'booking-details.html?id=' . $id);
         }
         if ($next === self::STATUS_PENDING_HR) {
-            self::notifyDeciders((int)$b['requesterId'], 'Request resubmitted', $b['ref'] . ' was revised and is awaiting final decision.', 'booking-details.html?id=' . $id);
+            self::notifyDeciders((int)$b['requesterId'], 'Request resubmitted', self::clip($b['ref'] . ' was revised and is awaiting final decision.' . $what . ($note !== '' ? ' Note: ' . $note : ''), 900), 'booking-details.html?id=' . $id);
         }
         return self::getById($id);
+    }
+
+    /**
+     * The equipment list a booking should have after an edit, as [[optionId, name, qty], ...].
+     * $requested = null keeps the current list. Items that are unchanged are kept as they are (even if the option has
+     * since been switched off); only new or changed items are validated against the active options.
+     */
+    private static function resolveRequirements(array $b, $requested): array
+    {
+        $existing = [];
+        foreach (($b['requirements'] ?? []) as $r) {
+            $existing[(int)$r['optionId']] = [(int)$r['optionId'], $r['name'], (int)$r['quantity']];
+        }
+        if ($requested === null) {
+            return array_values($existing);
+        }
+        $keep = [];
+        $check = [];
+        foreach ((array)$requested as $r) {
+            $oid = (int)($r['optionId'] ?? 0);
+            $qty = max(1, (int)($r['quantity'] ?? 1));
+            if (isset($existing[$oid]) && $existing[$oid][2] === $qty) {
+                $keep[$oid] = $existing[$oid];
+            } else {
+                $check[] = ['optionId' => $oid, 'quantity' => $qty];
+            }
+        }
+        foreach (RequirementOptions::normalize($check) as $item) {
+            $keep[$item[0]] = $item;
+        }
+        return array_values($keep);
+    }
+
+    /**
+     * The department a booking should have after an edit.
+     * @return array{id:?int,name:?string,changed:bool}
+     */
+    private static function departmentChange(PDO $pdo, array $b, array $payload): array
+    {
+        $current = isset($b['departmentId']) ? (int)$b['departmentId'] : null;
+        $wanted = isset($payload['departmentId']) && (int)$payload['departmentId'] > 0 ? (int)$payload['departmentId'] : $current;
+        if (!$wanted || $wanted === $current) {
+            return ['id' => $current, 'name' => $b['department'] ?? null, 'changed' => false];
+        }
+        $q = $pdo->prepare('SELECT Name FROM dbo.Departments WHERE DepartmentId = ? AND IsActive = 1');
+        $q->execute([$wanted]);
+        $name = $q->fetchColumn();
+        if ($name === false) {
+            Response::error('The selected department is not available.', 422);
+        }
+        return ['id' => $wanted, 'name' => (string)$name, 'changed' => true];
+    }
+
+    private static function venueName(PDO $pdo, int $venueId): ?string
+    {
+        $q = $pdo->prepare('SELECT Name FROM dbo.Venues WHERE VenueId = ?');
+        $q->execute([$venueId]);
+        $n = $q->fetchColumn();
+        return $n === false ? null : (string)$n;
     }
 
     public static function cancel(array $user, int $id, array $payload): array
@@ -1751,11 +1870,16 @@ $conflict = self::findConflict(
     }
 
     /**
-     * Emergency: HR/Admin needs the venue now and an approved booking is in the way.
-     * mode = 'cancel'     -> the booking is cancelled at once.
-     * mode = 'reschedule' -> the booking is moved at once (no need for the requester to accept). Give date/startTime/endTime
-     *                        (venueId optional), or leave them out to move it to the nearest free slot.
-     * A written reason is mandatory; the requester and the department manager are notified; everything is logged.
+     * Emergency: a Reviewing Officer / Administrator needs the venue now and an approved booking is in the way.
+     *
+     * mode = 'cancel' -> the booking is cancelled at once.
+     * mode = 'edit'   -> (alias 'reschedule') the WHOLE booking can be changed at once, with no need for the requester to
+     *                    accept: venue, date, time, title, category, purpose, attendees, department, equipment and special
+     *                    requirements. Send only what should change, or everything; what actually differs is detected and
+     *                    documented. Send autoSlot = true (or none of the fields) to move it to the nearest free slot.
+     *
+     * A written reason is mandatory; the requester and the department manager are notified; everything is logged:
+     * a status-history line, one dbo.BookingRevisions row and one row per changed field.
      */
     public static function emergencyOverride(array $user, int $id, array $payload): array
     {
@@ -1776,10 +1900,12 @@ $conflict = self::findConflict(
 
         $pdo = Database::pdo();
         $holds = in_array($b['status'], [self::STATUS_APPROVED, self::STATUS_RESCHEDULED], true);
+        $statusBeforeProposal = null;
         if ($b['status'] === self::STATUS_PROPOSED) {
             $q = $pdo->prepare('SELECT StatusBeforeProposal FROM dbo.Bookings WHERE BookingId = ?');
             $q->execute([$id]);
-            $holds = in_array((string)$q->fetchColumn(), [self::STATUS_APPROVED, self::STATUS_RESCHEDULED], true);
+            $statusBeforeProposal = (string)$q->fetchColumn();
+            $holds = in_array($statusBeforeProposal, [self::STATUS_APPROVED, self::STATUS_RESCHEDULED], true);
         }
         if (!$holds) {
             Response::error('Only confirmed (approved or rescheduled) bookings can be overridden. Use Decline for requests that are still pending.', 409);
@@ -1788,17 +1914,30 @@ $conflict = self::findConflict(
             Response::error('This booking has already ended.', 409);
         }
 
-        // Optional: HR/Admin also books the freed time for themselves in the same step, so nobody can grab the
-        // slot between the override and the emergency booking (HR/Admin bookings are confirmed immediately).
+        $mode = in_array(($payload['mode'] ?? 'cancel'), ['reschedule', 'edit'], true) ? 'edit' : 'cancel';
+        // Older clients described the officer's own booking with purpose / attendees. Those two names are now also
+        // booking fields, so they only keep the old meaning when takePurpose is absent.
+        $legacyTake = !empty($payload['takeOver']) && !isset($payload['takePurpose']);
+        $edit = $payload;
+        if ($legacyTake) {
+            unset($edit['purpose'], $edit['attendees']);
+        }
+        $note = self::clip('Emergency override by ' . $user['role'] . ': ' . $reason, 900);
+        $live = [self::STATUS_APPROVED, self::STATUS_RESCHEDULED, self::STATUS_PROPOSED];
+        $link = 'booking-details.html?id=' . $id;
+        $clearProposal = 'ProposedVenueId = NULL, ProposedDate = NULL, ProposedStartTime = NULL, ProposedEndTime = NULL, ProposalNotes = NULL, StatusBeforeProposal = NULL';
+
+        // Optional: the officer also books the freed time for themselves in the same step, so nobody can grab the
+        // slot between the override and the emergency booking (their bookings are confirmed immediately).
         $takePayload = null;
         if (!empty($payload['takeOver'])) {
-            $takePurpose = trim((string)($payload['purpose'] ?? ''));
+            $takePurpose = trim((string)($legacyTake || $mode === 'cancel' ? ($payload['takePurpose'] ?? $payload['purpose'] ?? '') : ($payload['takePurpose'] ?? '')));
             if ($takePurpose === '') {
                 Response::error('Describe what the venue is needed for (purpose) to book it for yourself.', 422);
             }
             $takePayload = [
                 'venueId' => (int)$b['venueId'], 'date' => $b['date'], 'startTime' => $b['startTime'], 'endTime' => $b['endTime'],
-                'purpose' => self::clip($takePurpose, 500), 'attendees' => max(1, (int)($payload['attendees'] ?? 1)),
+                'purpose' => self::clip($takePurpose, 500), 'attendees' => max(1, (int)($payload['takeAttendees'] ?? ($legacyTake || $mode === 'cancel' ? ($payload['attendees'] ?? 1) : 1))),
                 'requirements' => [],
             ];
             // The booking being overridden is ignored for the conflict check, because it is about to leave this slot.
@@ -1808,74 +1947,25 @@ $conflict = self::findConflict(
             }
         }
 
-        $mode = (($payload['mode'] ?? 'cancel') === 'reschedule') ? 'reschedule' : 'cancel';
-        $note = self::clip('Emergency override by ' . $user['role'] . ': ' . $reason, 900);
-        $live = [self::STATUS_APPROVED, self::STATUS_RESCHEDULED, self::STATUS_PROPOSED];
-        $link = 'booking-details.html?id=' . $id;
-        $clearProposal = 'ProposedVenueId = NULL, ProposedDate = NULL, ProposedStartTime = NULL, ProposedEndTime = NULL, ProposalNotes = NULL, StatusBeforeProposal = NULL';
-
-        if ($mode === 'reschedule') {
-            if (!empty($payload['date']) && !empty($payload['startTime']) && !empty($payload['endTime'])) {
-                $slot = [
-                    'venueId' => (int)($payload['venueId'] ?? $b['venueId']),
-                    'date' => substr((string)$payload['date'], 0, 10),
-                    'start' => substr((string)$payload['startTime'], 0, 5),
-                    'end' => substr((string)$payload['endTime'], 0, 5),
-                ];
-            } else {
-                // Nearest free slot, keeping well away from the time HR is about to use.
-                $found = self::findAlternativeSlot($b, [[
-                    'venueId' => (int)$b['venueId'], 'date' => $b['date'], 'start' => $b['startTime'], 'end' => $b['endTime'],
-                ]]);
-                if (!$found) {
-                    Response::error('No free slot was found in the next ' . self::AUTO_SEARCH_DAYS . ' days. Pick a time manually or cancel the booking.', 409);
-                }
-                $slot = ['venueId' => (int)$b['venueId'], 'date' => $found['date'], 'start' => $found['start'], 'end' => $found['end']];
-            }
-            if ($takePayload && $slot['venueId'] === (int)$b['venueId'] && $slot['date'] === $b['date']) {
-                $ns = self::toMinutes($slot['start']);
-                $ne = self::toMinutes($slot['end']);
-                $os = self::toMinutes($b['startTime']);
-                $oe = self::toMinutes($b['endTime']);
-                $buf = self::bufferMinutes();
-                if ($ns !== null && $ne !== null && $os !== null && $oe !== null && $ns < $oe + $buf && $ne > $os - $buf) {
-                    Response::error('The new time overlaps the time you want to use yourself. Choose a different time.', 422);
-                }
-            }
-            $merged = array_merge($b, ['venueId' => $slot['venueId'], 'date' => $slot['date'], 'startTime' => $slot['start'], 'endTime' => $slot['end']]);
-            $errors = self::validatePayload($merged, $id);
-            if ($errors) {
-                Response::error(reset($errors), 422, ['errors' => $errors]);
-            }
-            $reqs = array_map(static fn($r) => [$r['optionId'], $r['name'], $r['quantity']], $b['requirements'] ?? []);
-
+        // ------------------------------------------------------------------ cancel
+        if ($mode === 'cancel') {
             $pdo->beginTransaction();
             try {
-                if (self::findConflict($slot['venueId'], $slot['date'], $slot['start'], $slot['end'], $id)) {
-                    $pdo->rollBack();
-                    Response::error('The new time is no longer free. Choose another time.', 409);
-                }
-                $stockErr = RequirementOptions::checkStock($reqs, $slot['venueId'], $slot['date'], self::normalizeTime($slot['start']), self::normalizeTime($slot['end']), $id);
-                if ($stockErr) {
-                    $pdo->rollBack();
-                    Response::error('Cannot move there: ' . $stockErr, 409);
-                }
                 $upd = $pdo->prepare(
-                    "UPDATE dbo.Bookings SET VenueId = ?, BookingDate = ?, StartTime = ?, EndTime = ?, Status = ?, HrNotes = ?,
-                        DecidedAt = SYSUTCDATETIME(), DecidedByUserId = ?, {$clearProposal}, UpdatedAt = SYSUTCDATETIME()
+                    "UPDATE dbo.Bookings SET Status = ?, CancelReason = ?, CancelledAt = SYSUTCDATETIME(), CancelledByUserId = ?,
+                        HrNotes = ?, {$clearProposal}, UpdatedAt = SYSUTCDATETIME()
                      WHERE BookingId = ? AND Status IN (?, ?, ?)"
                 );
                 $upd->execute([
-                    $slot['venueId'], $slot['date'], self::normalizeTime($slot['start']), self::normalizeTime($slot['end']),
-                    self::STATUS_RESCHEDULED, $note, $user['id'], $id, $live[0], $live[1], $live[2],
+                    self::STATUS_CANCELLED, self::clip('Emergency override: ' . $reason, 900), $user['id'], $note,
+                    $id, $live[0], $live[1], $live[2],
                 ]);
                 if ($upd->rowCount() !== 1) {
                     $pdo->rollBack();
                     Response::error('This booking was changed by someone else. Reload and try again.', 409);
                 }
-                self::history($pdo, $id, $b['status'], self::STATUS_RESCHEDULED, $user['id'],
-                    self::clip('EMERGENCY OVERRIDE - moved from ' . $b['date'] . ' ' . $b['startTime'] . '-' . $b['endTime']
-                        . ' to ' . $slot['date'] . ' ' . $slot['start'] . '-' . $slot['end'] . '. Reason: ' . $reason, 900));
+                self::history($pdo, $id, $b['status'], self::STATUS_CANCELLED, $user['id'], self::clip('EMERGENCY OVERRIDE - cancelled. Reason: ' . $reason, 900));
+                BookingChangeService::record($pdo, $id, BookingChangeService::TYPE_OVERRIDE, 'Cancelled', $user, $reason, $b['status'], self::STATUS_CANCELLED, []);
                 $pdo->commit();
             } catch (Throwable $e) {
                 if ($pdo->inTransaction()) {
@@ -1883,27 +1973,163 @@ $conflict = self::findConflict(
                 }
                 throw $e;
             }
-            $msg = $b['ref'] . ' was moved to ' . $slot['date'] . ' ' . $slot['start'] . '-' . $slot['end'] . ' because the venue is needed urgently. Reason: ' . $reason;
-            $title = 'Booking moved (emergency)';
-        } else {
-            $upd = $pdo->prepare(
-                "UPDATE dbo.Bookings SET Status = ?, CancelReason = ?, CancelledAt = SYSUTCDATETIME(), CancelledByUserId = ?,
-                    HrNotes = ?, {$clearProposal}, UpdatedAt = SYSUTCDATETIME()
-                 WHERE BookingId = ? AND Status IN (?, ?, ?)"
-            );
-            $upd->execute([
-                self::STATUS_CANCELLED, self::clip('Emergency override: ' . $reason, 900), $user['id'], $note,
-                $id, $live[0], $live[1], $live[2],
-            ]);
-            if ($upd->rowCount() !== 1) {
-                Response::error('This booking was changed by someone else. Reload and try again.', 409);
-            }
-            self::history($pdo, $id, $b['status'], self::STATUS_CANCELLED, $user['id'], self::clip('EMERGENCY OVERRIDE - cancelled. Reason: ' . $reason, 900));
             $msg = $b['ref'] . ' was cancelled because the venue is needed urgently. Reason: ' . $reason;
             $title = 'Booking cancelled (emergency)';
+            $logChanges = [];
+        } else {
+            // -------------------------------------------------------------- edit the whole booking
+            $sched = array_filter(['date', 'startTime', 'endTime'], static fn($k) => isset($edit[$k]) && trim((string)$edit[$k]) !== '');
+            if ($sched && count($sched) !== 3) {
+                Response::error('Fill in the date, start and end time together, or leave all three out.', 422);
+            }
+            $fieldKeys = ['venueId', 'date', 'startTime', 'endTime', 'title', 'eventType', 'purpose', 'attendees', 'departmentId', 'additionalRequirements', 'requirements'];
+            $given = array_intersect_key($edit, array_flip($fieldKeys));
+            $auto = !empty($edit['autoSlot']) || !$given;   // nothing to edit = move to the nearest free slot (original behaviour)
+
+            $new = [
+                'venueId' => isset($edit['venueId']) && (int)$edit['venueId'] > 0 ? (int)$edit['venueId'] : (int)$b['venueId'],
+                'date' => $sched ? substr((string)$edit['date'], 0, 10) : $b['date'],
+                'startTime' => $sched ? substr((string)$edit['startTime'], 0, 5) : $b['startTime'],
+                'endTime' => $sched ? substr((string)$edit['endTime'], 0, 5) : $b['endTime'],
+                'title' => array_key_exists('title', $edit) ? self::clip(trim((string)$edit['title']), 200) : (string)($b['title'] ?? ''),
+                'eventType' => array_key_exists('eventType', $edit) ? (trim((string)$edit['eventType']) ?: null) : ($b['eventType'] ?? null),
+                'purpose' => array_key_exists('purpose', $edit) ? trim((string)$edit['purpose']) : (string)$b['purpose'],
+                'attendees' => array_key_exists('attendees', $edit) ? max(1, (int)$edit['attendees']) : (int)$b['attendees'],
+                'additionalRequirements' => array_key_exists('additionalRequirements', $edit)
+                    ? (trim((string)$edit['additionalRequirements']) !== '' ? trim((string)$edit['additionalRequirements']) : null)
+                    : ($b['additionalRequirements'] ?? null),
+            ];
+            if ($auto) {
+                // Nearest free slot at the original venue, keeping well away from the time the officer is about to use.
+                $found = self::findAlternativeSlot($b, [[
+                    'venueId' => (int)$b['venueId'], 'date' => $b['date'], 'start' => $b['startTime'], 'end' => $b['endTime'],
+                ]]);
+                if (!$found) {
+                    Response::error('No free slot was found in the next ' . self::AUTO_SEARCH_DAYS . ' days. Pick a time manually or cancel the booking.', 409);
+                }
+                $new['venueId'] = (int)$b['venueId'];
+                $new['date'] = $found['date'];
+                $new['startTime'] = $found['start'];
+                $new['endTime'] = $found['end'];
+            }
+
+            $slotChanged = $new['venueId'] !== (int)$b['venueId'] || $new['date'] !== $b['date']
+                || self::normalizeTime($new['startTime']) !== self::normalizeTime($b['startTime'])
+                || self::normalizeTime($new['endTime']) !== self::normalizeTime($b['endTime']);
+
+            if ($takePayload && !$slotChanged) {
+                Response::error('To book this time for yourself, move the booking to another time or venue first (or cancel it).', 422);
+            }
+            if ($takePayload && $new['venueId'] === (int)$b['venueId'] && $new['date'] === $b['date']) {
+                $ns = self::toMinutes($new['startTime']);
+                $ne = self::toMinutes($new['endTime']);
+                $os = self::toMinutes($b['startTime']);
+                $oe = self::toMinutes($b['endTime']);
+                $buf = self::bufferMinutes();
+                if ($ns !== null && $ne !== null && $os !== null && $oe !== null && $ns < $oe + $buf && $ne > $os - $buf) {
+                    Response::error('The new time overlaps the time you want to use yourself. Choose a different time.', 422);
+                }
+            }
+
+            $merged = array_merge($b, $new);
+            $errors = self::validatePayload($merged, $id);
+            if (!$slotChanged) {
+                // The slot is already held by this very booking; only check the parts of the edit that are new.
+                foreach (['date', 'startTime', 'endTime', 'schedule', 'conflict'] as $k) {
+                    unset($errors[$k]);
+                }
+            }
+            if ($errors) {
+                Response::error(reset($errors), 422, ['errors' => $errors]);
+            }
+
+            $reqItems = self::resolveRequirements($b, array_key_exists('requirements', $edit) ? $edit['requirements'] : null);
+            $dept = self::departmentChange($pdo, $b, $edit);
+            $mgrId = $b['departmentManagerId'] ?? null;
+            if ($dept['changed']) {
+                $mgrId = self::resolveDepartmentManager($pdo, $dept['id'], 0);
+                if ($mgrId && (int)$mgrId === (int)$b['requesterId']) {
+                    $mgrId = null;
+                }
+            }
+
+            $venueName = $new['venueId'] === (int)$b['venueId'] ? $b['venueName'] : (self::venueName($pdo, $new['venueId']) ?? $b['venueName']);
+            $before = BookingChangeService::snapshot($b);
+            $after = BookingChangeService::snapshotFromValues([
+                'title' => $new['title'], 'eventType' => $new['eventType'], 'purpose' => $new['purpose'], 'attendees' => $new['attendees'],
+                'department' => $dept['name'], 'venue' => $venueName, 'date' => $new['date'],
+                'startTime' => $new['startTime'], 'endTime' => $new['endTime'],
+                'requirements' => $reqItems, 'remarks' => $new['additionalRequirements'],
+            ]);
+            $changes = BookingChangeService::diff($before, $after);
+            if (!$changes) {
+                Response::error('Nothing was changed. Edit at least one detail, or cancel the booking instead.', 422);
+            }
+            $slotChanged = BookingChangeService::touchesSlot($changes);
+            $newStatus = $slotChanged
+                ? self::STATUS_RESCHEDULED
+                : ($b['status'] === self::STATUS_PROPOSED ? ($statusBeforeProposal ?: self::STATUS_APPROVED) : $b['status']);
+            $summary = BookingChangeService::summarize($changes, 700);
+
+            $pdo->beginTransaction();
+            try {
+                if ($slotChanged && self::findConflict($new['venueId'], $new['date'], $new['startTime'], $new['endTime'], $id)) {
+                    $pdo->rollBack();
+                    Response::error('The new time is no longer free. Choose another time.', 409);
+                }
+                $stockErr = RequirementOptions::checkStock($reqItems, $new['venueId'], $new['date'], self::normalizeTime($new['startTime']), self::normalizeTime($new['endTime']), $id);
+                if ($stockErr) {
+                    $pdo->rollBack();
+                    Response::error(($slotChanged ? 'Cannot move there: ' : 'Cannot change the equipment: ') . $stockErr, 409);
+                }
+                $sets = 'VenueId = ?, BookingDate = ?, StartTime = ?, EndTime = ?, Purpose = ?, EventType = ?, Attendees = ?,
+                         AdditionalRequirements = ?, DepartmentId = ?, DepartmentManagerId = ?, Status = ?';
+                $params = [
+                    $new['venueId'], $new['date'], self::normalizeTime($new['startTime']), self::normalizeTime($new['endTime']),
+                    $new['purpose'], $new['eventType'], $new['attendees'], $new['additionalRequirements'],
+                    $dept['id'], $mgrId ?: null, $newStatus,
+                ];
+                if ($slotChanged) {
+                    // Moving the booking is a decision by the officer (as before). A smaller edit leaves the original
+                    // approval (who / when / note) untouched; the change log below records the override.
+                    $sets .= ', HrNotes = ?, DecidedAt = SYSUTCDATETIME(), DecidedByUserId = ?';
+                    array_push($params, $note, $user['id']);
+                }
+                if (self::hasColumn($pdo, 'Bookings', 'EventTitle')) {
+                    $sets .= ', EventTitle = ?';
+                    $params[] = $new['title'] !== '' ? $new['title'] : null;
+                }
+                $upd = $pdo->prepare(
+                    "UPDATE dbo.Bookings SET {$sets}, {$clearProposal}, UpdatedAt = SYSUTCDATETIME()
+                     WHERE BookingId = ? AND Status IN (?, ?, ?)"
+                );
+                $upd->execute(array_merge($params, [$id, $live[0], $live[1], $live[2]]));
+                if ($upd->rowCount() !== 1) {
+                    $pdo->rollBack();
+                    Response::error('This booking was changed by someone else. Reload and try again.', 409);
+                }
+                if (array_key_exists('requirements', $edit)) {
+                    $pdo->prepare('DELETE FROM dbo.BookingRequirements WHERE BookingId = ?')->execute([$id]);
+                    RequirementOptions::attach($pdo, $id, $reqItems);
+                }
+                self::history($pdo, $id, $b['status'], $newStatus, $user['id'],
+                    self::clip('EMERGENCY OVERRIDE - ' . ($slotChanged ? 'moved / edited' : 'edited') . ': ' . $summary . ' | Reason: ' . $reason, 1000));
+                BookingChangeService::record($pdo, $id, BookingChangeService::TYPE_OVERRIDE, $slotChanged ? 'Moved' : 'Edited', $user, $reason, $b['status'], $newStatus, $changes);
+                $pdo->commit();
+            } catch (Throwable $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                throw $e;
+            }
+            $msg = $b['ref'] . ' was ' . ($slotChanged ? 'moved and updated' : 'updated') . ' because the venue is needed urgently. Changes: ' . $summary . ' Reason: ' . $reason;
+            $title = $slotChanged ? 'Booking moved (emergency)' : 'Booking updated (emergency)';
+            $logChanges = $changes;
         }
 
-        ActivityLog::write($user['id'], $user['email'], 'booking.emergency_override', 'booking', (string)$id, ['mode' => $mode, 'reason' => $reason]);
+        ActivityLog::write($user['id'], $user['email'], 'booking.emergency_override', 'booking', (string)$id, [
+            'ref' => $b['ref'], 'mode' => $mode, 'reason' => $reason, 'changes' => $logChanges,
+        ]);
         NotificationService::notify($b['requesterId'], $title, self::clip($msg, 900), $link);
         if ($b['departmentManagerId'] && $b['departmentManagerId'] !== $user['id']) {
             NotificationService::notify($b['departmentManagerId'], $title, self::clip($msg, 900), $link);
@@ -2054,7 +2280,7 @@ $conflict = self::findConflict(
      * Calendar data for one venue: booking rules + the blocked time ranges.
      * Deliberately exposes no purpose / requester names (any employee can call it).
      */
-    public static function availability(int $venueId, string $from, string $to, array $user): array
+    public static function availability(int $venueId, string $from, string $to, array $user, ?int $excludeBookingId = null): array
     {
         self::completePast();
         $re = '/^\d{4}-\d{2}-\d{2}$/';
@@ -2096,6 +2322,11 @@ $conflict = self::findConflict(
         $blocks = [];
         foreach ($stmt->fetchAll() as $r) {
             $mine = (int)$r['RequesterUserId'] === (int)$user['id'];
+            // While someone edits a booking, its own slot must not count as taken. Only the owner and people who may
+            // see every booking can use this, so it cannot be used to probe other people's bookings.
+            if ($excludeBookingId !== null && (int)$r['BookingId'] === $excludeBookingId && ($mine || $seeAll)) {
+                continue;
+            }
             $row = [
                 'date'  => self::fmtDate($r['BookingDate']),
                 'start' => self::fmtTime($r['StartTime']),

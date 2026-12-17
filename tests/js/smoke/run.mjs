@@ -68,7 +68,7 @@ const btnLabels = (p) => p.$$('#action-bar .btn').map((b) => b.textContent.trim(
 console.log('Running UI smoke tests (mock API, jsdom)…');
 
 // ------------------------------------------------------------------ shell + navigation per role
-for (const [key, expected] of [['employee', ['Dashboard', 'New Booking', 'My Bookings', 'Calendar']], ['manager', ['Pending Requests']], ['officer', ['Pending Decisions', 'All Bookings', 'Reports']], ['admin', ['Users', 'Venues', 'Settings', 'Activity Logs']]]) {
+for (const [key, expected] of [['employee', ['Dashboard', 'New Booking', 'My Bookings', 'Calendar']], ['manager', ['Pending Requests']], ['officer', ['Pending Decisions', 'All Bookings']], ['admin', ['Users', 'Venues', 'Settings', 'Activity Logs']]]) {
   const page = { employee: 'employee-dashboard', manager: 'manager-dashboard', officer: 'reviewing-officer-dashboard', admin: 'admin-dashboard' }[key];
   const p = await open(page, key);
   const nav = p.$$('.sidebar-nav a').map((a) => a.textContent.trim().replace(/\d+$/, '').trim());
@@ -76,6 +76,15 @@ for (const [key, expected] of [['employee', ['Dashboard', 'New Booking', 'My Boo
   check(`header (${key}) shows name and role`, p.$('.topbar')?.textContent.includes(USERS[key].name) && p.$('.user-btn small').textContent.length > 3);
   check(`nav (${key}) marks the active page`, !!p.$('.sidebar-nav a.active'));
   clean(p, `${page} (${key})`); p.close();
+}
+{
+  const p = await open('employee-dashboard', 'employee');
+  check('employee dashboard has no report export', !p.$('#rx-btn'));
+  const logo = p.$('.sidebar-top .brand-logo');
+  check('sidebar: company logo is requested from the branding endpoint', !!logo && /branding%2Flogo/.test(logo.getAttribute('src') || ''));
+  logo.dispatchEvent(new p.w.Event('load'));
+  check('sidebar: logo replaces the icon (name stays) once it loads', p.$('.sidebar-top').classList.contains('has-logo') && !logo.hidden && !!p.$('.brand-name') && /Reservation system/.test(p.$('.sidebar-top').textContent));
+  p.close();
 }
 {
   const p = await open('employee-dashboard', 'employee');
@@ -96,6 +105,10 @@ for (const [key, expected] of [['employee', ['Dashboard', 'New Booking', 'My Boo
   const p = await open('reviewing-officer-dashboard', 'officer');
   const first = p.$('.stat-card .value')?.textContent;
   check('officer dashboard: awaiting-decision count excludes own request (expected 6)', first === '6', `got ${first}`);
+  check('officer dashboard: Generate report panel with this month as the default period', !!p.$('#rx-btn') && /^\d{4}-\d{2}-01$/.test(p.$('#rx-from').value) && p.$('#rx-from').value < p.$('#rx-to').value);
+  p.$('#rx-from').value = '2030-02-01'; p.$('#rx-to').value = '2030-01-01'; click(p.$('#rx-btn'));
+  check('officer dashboard: export refuses a From date after the To date', !p.$('#rx-err').classList.contains('hidden') && /From/.test(p.$('#rx-err').textContent));
+  check('officer nav no longer has a Reports tab', !p.$$('.sidebar-nav a').some((a) => /Reports/i.test(a.textContent)));
   check('officer dashboard: lists a booking awaiting decision', /Event 3/.test(p.text()));
   check('officer dashboard: own booking is not in the awaiting list', !/Officer own event/.test(p.$$('.panel')[0]?.textContent || ''));
   p.close();
@@ -107,6 +120,7 @@ for (const [key, expected] of [['employee', ['Dashboard', 'New Booking', 'My Boo
 }
 {
   const p = await open('admin-dashboard', 'admin');
+  check('admin dashboard: Generate report panel, and no Reports link or tab', !!p.$('#rx-btn') && !p.$$('a').some((x) => /reports\.html/.test(x.getAttribute('href') || '')));
   const labels = p.$$('.stat-card .label').map((e) => e.textContent);
   check('admin dashboard: total/pending/approved/declined/completed/venues/users tiles', ['Total bookings', 'Pending', 'Approved', 'Declined', 'Completed', 'Venues', 'Users'].every((l) => labels.includes(l)), labels.join(','));
   check('admin dashboard: booking trend chart rendered from data', !!p.$('.bars') || /No requests were submitted/.test(p.text()));
@@ -127,8 +141,11 @@ for (const [key, expected] of [['employee', ['Dashboard', 'New Booking', 'My Boo
   check('all bookings: clear filters restores the list', rows(p) === 15);
   click(p.$$('#bl-stats .stat-card')[3]); await sleep(50); // Declined tile
   check('all bookings: clicking a status tile filters (Declined = 1)', rows(p) === 1, `rows=${rows(p)}`);
-  const link = p.$('tbody a[href^="booking-details.html?id="]');
-  check('all bookings: each row links to its booking id', !!link && /id=\d+/.test(link.getAttribute('href')));
+  const more = p.$('tbody [data-more]');
+  check('all bookings: each row has one See more button for its booking id (no separate Open)', !!more && /^\d+$/.test(more.dataset.more) && !p.$('tbody a[href^="booking-details.html?id="]'));
+  click(more); await sleep(80);
+  check('all bookings: See more modal still offers the full booking page', !!p.$('.modal-overlay a[href^="booking-details.html?id="]'));
+  click(p.$('[data-dm-close]'));
   check('all bookings: Create booking button for admin', !!p.$('#create-btn'));
   clean(p, 'all-bookings'); p.close();
 }
@@ -171,8 +188,15 @@ const detail = async (id, user) => open('booking-details', user, { search: `?id=
   const p = await detail(6, 'employee');
   check('details (requester, proposal): Accept and Decline-proposal buttons', btnLabels(p).includes('Accept new schedule') && btnLabels(p).includes('Decline proposal'), btnLabels(p).join('|'));
   check('details: no approve/validate for the requester', !btnLabels(p).some((b) => /Approve|Validate/.test(b)));
-  check('details: original vs proposed shown', /Original/.test(p.text()) && /Proposed/.test(p.text()));
-  check('details: approval progress + history rendered', !!p.$('.vsteps') && !!p.$('.tl'));
+  check('details: only People and History have See more', p.$$('[data-more]').map((b) => b.dataset.more).sort().join() === 'history,people' && !/View all details/.test(p.text()));
+  check('details: event, schedule and proposal are shown without clicking', /Original/.test(p.text()) && /Proposed/.test(p.text()) && !!p.$('.dm-grid') && !p.$('.tl'));
+  click(p.$('[data-more="history"]'));
+  check('details: History See more opens only the history', !!p.$('.modal-overlay .tl') && !p.$('.modal-overlay [data-sec="overview"]') && !p.$('.modal-overlay [data-sec="people"]'));
+  click(p.$('[data-dm-close]'));
+  click(p.$('[data-more="people"]'));
+  check('details: People See more opens only the people', !!p.$('.modal-overlay [data-sec="people"]') && !p.$('.modal-overlay .tl') && !p.$('.modal-overlay [data-sec="history"]'));
+  click(p.$('[data-dm-close]'));
+  check('details: approval progress stays on the page', !!p.$('.vsteps'));
   check('details: loading indicator is gone', !/Loading booking/.test(p.text()));
   check('details: event title in header', p.$('.detail-head h1').textContent.includes('Event 6'));
   clean(p, 'details (requester proposal)'); p.close();
@@ -331,7 +355,7 @@ const detail = async (id, user) => open('booking-details', user, { search: `?id=
   check('venue form: equipment starts empty', !!eq && eq.value === '');
   p.close();
 }
-for (const [page, user] of [['activity-logs', 'admin'], ['departments', 'admin'], ['settings', 'admin'], ['reports', 'admin'], ['requirement-options', 'admin']]) {
+for (const [page, user] of [['activity-logs', 'admin'], ['departments', 'admin'], ['settings', 'admin'], ['requirement-options', 'admin']]) {
   const p = await open(page, user);
   check(`${page}: boots and renders the shell`, !!p.$('.sidebar') && !!p.$('.topbar'));
   // Unmocked secondary endpoints are allowed to 404; only real script errors count

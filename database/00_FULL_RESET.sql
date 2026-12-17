@@ -31,6 +31,15 @@ IF OBJECT_ID(N'dbo.vw_BookingUtilization', N'V') IS NOT NULL
 IF OBJECT_ID(N'dbo.BookingRequirements', N'U') IS NOT NULL
   DROP TABLE dbo.BookingRequirements;
 
+IF OBJECT_ID(N'dbo.BrandingAssets', N'U') IS NOT NULL
+  DROP TABLE dbo.BrandingAssets;
+
+IF OBJECT_ID(N'dbo.BookingRevisionChanges', N'U') IS NOT NULL
+  DROP TABLE dbo.BookingRevisionChanges;
+
+IF OBJECT_ID(N'dbo.BookingRevisions', N'U') IS NOT NULL
+  DROP TABLE dbo.BookingRevisions;
+
 IF OBJECT_ID(N'dbo.BookingStatusHistory', N'U') IS NOT NULL
   DROP TABLE dbo.BookingStatusHistory;
 
@@ -216,6 +225,50 @@ CREATE TABLE dbo.BookingStatusHistory (
   ChangedAt        DATETIME2(0)   NOT NULL CONSTRAINT DF_BookingHistory_ChangedAt DEFAULT (SYSUTCDATETIME()),
   CONSTRAINT FK_BookingHistory_Booking FOREIGN KEY (BookingId) REFERENCES dbo.Bookings(BookingId),
   CONSTRAINT FK_BookingHistory_User FOREIGN KEY (ChangedByUserId) REFERENCES dbo.Users(UserId)
+);
+
+/* Full-edit documentation: one row per revision/override, one row per changed field (migration 19) */
+CREATE TABLE dbo.BookingRevisions (
+  RevisionId      INT            IDENTITY(1,1) NOT NULL PRIMARY KEY,
+  BookingId       INT            NOT NULL,
+  RevisionType    NVARCHAR(20)   NOT NULL,
+  Action          NVARCHAR(30)   NOT NULL,
+  ChangedByUserId INT            NULL,
+  ChangedByRole   NVARCHAR(40)   NULL,
+  Reason          NVARCHAR(1000) NULL,
+  StatusBefore    NVARCHAR(64)   NULL,
+  StatusAfter     NVARCHAR(64)   NULL,
+  ChangeCount     INT            NOT NULL CONSTRAINT DF_BookingRevisions_Count DEFAULT (0),
+  CreatedAt       DATETIME2(0)   NOT NULL CONSTRAINT DF_BookingRevisions_CreatedAt DEFAULT (SYSUTCDATETIME()),
+  CONSTRAINT FK_BookingRevisions_Booking FOREIGN KEY (BookingId) REFERENCES dbo.Bookings(BookingId),
+  CONSTRAINT FK_BookingRevisions_User FOREIGN KEY (ChangedByUserId) REFERENCES dbo.Users(UserId),
+  CONSTRAINT CK_BookingRevisions_Type CHECK (RevisionType IN (N'Revision', N'Override'))
+);
+
+CREATE TABLE dbo.BookingRevisionChanges (
+  ChangeId    INT            IDENTITY(1,1) NOT NULL PRIMARY KEY,
+  RevisionId  INT            NOT NULL,
+  FieldKey    NVARCHAR(50)   NOT NULL,
+  FieldLabel  NVARCHAR(100)  NOT NULL,
+  OldValue    NVARCHAR(1000) NULL,
+  NewValue    NVARCHAR(1000) NULL,
+  CONSTRAINT FK_BookingRevisionChanges_Revision FOREIGN KEY (RevisionId) REFERENCES dbo.BookingRevisions(RevisionId)
+);
+
+CREATE NONCLUSTERED INDEX IX_BookingRevisions_Booking ON dbo.BookingRevisions (BookingId, CreatedAt);
+CREATE NONCLUSTERED INDEX IX_BookingRevisionChanges_Revision ON dbo.BookingRevisionChanges (RevisionId);
+
+/* Editable company logo (migration 20) */
+CREATE TABLE dbo.BrandingAssets (
+  AssetKey        NVARCHAR(50)    NOT NULL PRIMARY KEY,
+  ContentType     NVARCHAR(50)    NOT NULL,
+  FileName        NVARCHAR(200)   NULL,
+  Width           INT             NOT NULL,
+  Height          INT             NOT NULL,
+  Data            VARBINARY(MAX)  NOT NULL,
+  UpdatedAt       DATETIME2(0)    NOT NULL CONSTRAINT DF_BrandingAssets_UpdatedAt DEFAULT (SYSUTCDATETIME()),
+  UpdatedByUserId INT             NULL,
+  CONSTRAINT FK_BrandingAssets_User FOREIGN KEY (UpdatedByUserId) REFERENCES dbo.Users(UserId)
 );
 
 CREATE TABLE dbo.Notifications (

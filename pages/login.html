@@ -16,6 +16,7 @@
   <main class="login-wrap">
     <section class="login-side" aria-hidden="false">
       <span class="brand-mark" style="width:40px;height:40px;border-radius:9px"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6"/></svg></span>
+      <span id="login-logo" class="login-logo" hidden><img alt="Company logo" /></span>
       <h2>Venue Booking</h2>
       <p>Reserve meeting rooms and venues, follow each request through approval, and see what is free before you ask.</p>
       <ul class="login-points">
@@ -86,6 +87,16 @@
         btn.textContent = 'Sign in';
       }
     });
+  </script>
+  <script type="module">
+    // Company logo (editable in Settings). The icon stays if no logo can be loaded.
+    import { logoUrl } from '../js/api.js';
+    const img = document.querySelector('#login-logo img');
+    img.addEventListener('load', () => {
+      document.getElementById('login-logo').hidden = false;
+      const mark = document.querySelector('.login-side .brand-mark'); if (mark) mark.style.display = 'none';
+    });
+    img.src = logoUrl();
   </script>
 </body>
 </html>

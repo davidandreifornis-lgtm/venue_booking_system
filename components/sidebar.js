@@ -5,7 +5,7 @@
 import { role } from '../js/auth.js';
 import { escapeHtml } from '../js/utils.js';
 import { icon } from '../js/ui.js';
-import { getBookings } from '../js/api.js';
+import { getBookings, logoUrl } from '../js/api.js';
 
 const REVIEWER = [
   { section: 'Overview' },
@@ -17,8 +17,6 @@ const REVIEWER = [
   { href: 'my-requests.html', label: 'My Bookings', icon: 'user' },
   { href: 'calendar.html', label: 'Calendar', icon: 'cal' },
   { href: 'venue-availability.html', label: 'Venue Availability', icon: 'map' },
-  { section: 'Insights' },
-  { href: 'reports.html', label: 'Reports', icon: 'chart' },
   { section: 'Account' },
   { href: 'notifications.html', label: 'Notifications', icon: 'bell' },
 ];
@@ -60,7 +58,6 @@ const NAV = {
     { href: 'departments.html', label: 'Departments', icon: 'building' },
     { href: 'requirement-options.html', label: 'Requirement Options', icon: 'box' },
     { section: 'System' },
-    { href: 'reports.html', label: 'Reports', icon: 'chart' },
     { href: 'activity-logs.html', label: 'Activity Logs', icon: 'activity' },
     { href: 'settings.html', label: 'Settings', icon: 'settings' },
     { href: 'notifications.html', label: 'Notifications', icon: 'bell' },
@@ -87,7 +84,7 @@ export function renderSidebar(container) {
 
   let html = `
     <div class="sidebar-top">
-      <span class="brand-mark">${icon('building', 16)}</span>
+      <span class="brand-mark">${icon('building', 16)}<img class="brand-logo" alt="Company logo" hidden /></span>
       <div class="brand-text">
         <a href="index.html" class="brand-name">Venue Booking</a>
         <span class="brand-sub">Reservation system</span>
@@ -110,6 +107,12 @@ export function renderSidebar(container) {
   });
   html += '</div>';
   container.innerHTML = html;
+  // Company logo (editable in Settings) takes the place of the small icon. Until it loads, or if it cannot, the icon stays.
+  const logo = container.querySelector('.brand-logo');
+  if (logo) {
+    logo.addEventListener('load', () => { logo.hidden = false; container.querySelector('.sidebar-top')?.classList.add('has-logo'); });
+    logo.src = logoUrl();
+  }
   loadAwaitingBadge(container);
 }
 

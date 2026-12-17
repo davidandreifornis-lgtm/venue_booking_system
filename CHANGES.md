@@ -1,3 +1,75 @@
+# Update: full-booking edits, documented changes, one-page PDF report, editable logo, "See more" modals
+
+**Apply `database/19_booking_revisions.sql` and `database/20_branding.sql` once** (safe to re-run; new installs get both through `00_FULL_RESET.sql`).
+Until it is applied everything still works; the one-line history entry is still written, but the field-by-field
+records are not.
+
+## 1. Revision and emergency override now edit the whole booking
+* **Revision (requester):** *Edit & resubmit* now opens the full booking: title, category, purpose, attendees,
+  department, venue, date/time (with the live availability picker), equipment with quantities and special
+  requirements. The same validation as a new request applies. If the department changes, the booking is re-routed
+  to the right manager. Resubmitting also fixes a routing gap: Reviewing Officer / Administrator requesters now go
+  straight to the final decision instead of waiting at a manager stage that does not exist for them.
+* **Override (Reviewing Officer / Administrator):** *Emergency override* can now **edit or move** the whole booking
+  (same fields as above) or **cancel** it. Send only what changes. The original "nearest free slot" behaviour is
+  still there (`autoSlot`, or send no fields). A detail-only edit (e.g. head count) keeps the booking's status and
+  its original approval; changing venue/date/time marks it *Rescheduled* as before. Taking the freed time for yourself
+  still works (`takeOver`, now with `takePurpose` / `takeAttendees`; the old `purpose` / `attendees` names still work
+  for older clients).
+* While editing, the booking's own time slot and equipment count as free (`exclude=<bookingId>` on the venue and
+  equipment availability endpoints; honoured only for the booking's owner or people who can see all bookings).
+
+## 2. Every change is documented
+* New tables `BookingRevisions` (who, role, when, why, status before/after) and `BookingRevisionChanges` (field,
+  old value, new value). One row per edit, one row per changed field, saved in the same transaction as the edit.
+* `GET /bookings/{id}` returns them as `changeLog`. Status history gets a readable line, and the requester,
+  manager and Reviewing Officers are notified with the list of changes and the reason.
+* Cancelling by override and resubmitting without changes are recorded too.
+
+## 3. PDF report: one page, Reviewing Officer and Administrator only
+There is no Reports tab any more. The **Reviewing Officer and Administrator dashboards** have a **Generate report** panel at the top of the side column: pick a
+period (this month by default) and press **Generate report (PDF)** (`GET /reports/export-pdf`, permission `reports.view`, which only
+those two roles have). The report is **one A4 page**: key figures, auto-written highlights,
+two small charts side by side (request outcomes, demand by start hour) each with a "how to read this" explanation,
+venue and department tables, and the latest overrides and revisions with their reason and what changed. If a period
+has more than fits, the layout trims bullets and table rows step by step; it never runs onto a second page. Full
+per-booking change records stay on each booking page. The export is written to the activity log.
+
+## 4. Editable company logo
+**Settings -> Company logo** (Administrator): preview, **Upload new logo** (PNG or JPEG, up to 2 MB, 16-4000 px) and
+**Use the default logo**. The logo is stored in the database (`BrandingAssets`, migration 20), so changing it never
+needs file access on the server. The next report uses it straight away. Transparent and palette PNGs are flattened
+onto white automatically (no extra PHP extension needed). With no upload, `assets/logo-ameuropharma.jpg` is used.
+The same logo is also shown at the **top left of the sidebar**, in place of the small icon next to "Venue Booking /
+Reservation system", and on the **sign-in page** (the icon stays if no logo loads). `GET /branding/logo` is public so the sign-in page can show it; it uses an ETag so
+a new upload appears on the next page load.
+API: `GET /branding/logo`, `GET /branding/logo/info`, `PUT /branding/logo`, `DELETE /branding/logo`.
+
+## 5. Booking page: less clutter
+Event, schedule, equipment, comments and edits are shown directly on the page. Only **People** and **History** have a
+**See more** button, and each opens a modal with just that section (not the whole booking). Booking lists have a single
+**See more** per row (no separate Open button; the modal links to the full booking page). Pending requests,
+Notifications and Activity logs keep one short line per row with **See more**.
+
+## Also fixed along the way
+* The old Reports page showed "Chart is not defined" (it never loaded Chart.js, already the case before). The page is now
+  removed together with its sidebar entries; the dashboards' export panel replaces it.
+* **Logo (and any image or PDF from the API) arrived corrupted:** `backend/lib/Auth.php` started with a blank line, which
+  was sent before every response. Harmless for JSON, but it made the logo image undecodable in the browser, so it never
+  showed. The blank line is removed. `tests/js/assets.test.mjs` guards against this and the missing-library problem.
+* Activity logs page read `details` but the API sends `detail`, so the Details column was always empty.
+
+## Known, not changed
+* Deleting a user who has acted on a booking tries to clear `BookingHistory.ChangedByUserId`; the table is called
+  `BookingStatusHistory`, so that foreign key is not cleared. The new revision table *is* handled.
+* The activity-log category filter buttons are not applied by the API.
+
+## Tests
+* `node tests/js/detail.test.mjs` (new), `node tests/js/check-imports.mjs`, the smoke test (164 checks).
+* `tests/BookingRevisionTest.php` (new, needs the SQL Server test database; not run here).
+
+---
+
 # Changes in this update
 
 ## New behaviour

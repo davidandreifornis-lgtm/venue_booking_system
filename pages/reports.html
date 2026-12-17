@@ -13,13 +13,15 @@
   <link rel="stylesheet" href="../assets/css/components.css" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="../assets/tailwind-config.js"></script>
+  <!-- Chart.js is bundled with the project (assets/vendor), so the charts work without internet access -->
+  <script src="../assets/vendor/chart.umd.js"></script>
 </head>
 <body data-page-title="Reports">
   <div id="app">
     <div class="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-      <p class="text-sm text-muted max-w-2xl leading-relaxed">Venue utilisation, approval performance, and demand patterns. Export a PDF for offline sharing.</p>
+      <p class="text-sm text-muted max-w-2xl leading-relaxed">Venue utilisation, approval performance, and demand patterns. The PDF is a one-page summary (highlights, two small charts with short explanations, venue and department usage, and the latest overrides and revisions) for Reviewing Officers and Administrators.</p>
       <div class="flex flex-wrap gap-2">
-        <button type="button" id="btn-pdf" class="px-4 py-2 text-sm bg-accent text-paper rounded-sm">Export PDF</button>
+        <button type="button" id="btn-pdf" class="px-4 py-2 text-sm bg-accent text-paper rounded-sm">Generate full PDF report</button>
         <a id="ical" class="px-4 py-2 text-sm border border-rule rounded-sm hover:bg-rule/30" href="#">Download iCal</a>
       </div>
     </div>
@@ -83,6 +85,7 @@
     import '../js/app.js';
     import { API_ENTRY, getReportOverview, downloadReportPdf } from '../js/api.js';
     import { escapeHtml } from '../js/utils.js';
+    import { role } from '../js/auth.js';
     import { toast } from '../components/toast.js';
 
     const fromEl = document.getElementById('from');
@@ -283,15 +286,25 @@
     }
 
     window.__pageInit = async function () {
+      // Reports are for the Reviewing Officer and Administrator side only (the server enforces this too).
+      if (!['ReviewingOfficer', 'Administrator'].includes(role())) {
+        document.getElementById('app').innerHTML = '<div class="p-8 text-sm text-muted">Reports are available to Reviewing Officers and Administrators only.</div>';
+        return;
+      }
       monthRange();
       document.getElementById('btn-month').addEventListener('click', () => { monthRange(); load(); });
       document.getElementById('filters').addEventListener('submit', (e) => { e.preventDefault(); load(); });
       document.getElementById('btn-pdf').addEventListener('click', async () => {
+        const btn = document.getElementById('btn-pdf');
+        const label = btn.textContent;
+        btn.disabled = true; btn.textContent = 'Preparing report…';
         try {
           await downloadReportPdf(params());
           toast('PDF download started.', 'success');
         } catch (e) {
           toast(e.message || 'PDF export failed.', 'error');
+        } finally {
+          btn.disabled = false; btn.textContent = label;
         }
       });
       await load();

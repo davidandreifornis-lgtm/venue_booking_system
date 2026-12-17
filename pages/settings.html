@@ -149,6 +149,27 @@
         </form>
       </section>
 
+      <section id="logo-section" class="mb-10 hidden">
+        <h2 class="font-display text-xl font-medium tracking-[-0.02em] mb-1">Company logo</h2>
+        <p class="text-sm text-muted mb-4">Shown at the top of the PDF report. Upload a new one whenever it changes; the next report uses it straight away. PNG or JPEG, up to 2 MB.</p>
+        <div class="flex flex-wrap items-center gap-5 border border-rule rounded p-4">
+          <div class="flex items-center justify-center bg-white border border-rule rounded" style="width:200px;height:84px">
+            <img id="logo-preview" alt="Current company logo" style="max-width:184px;max-height:68px;object-fit:contain" />
+          </div>
+          <div class="min-w-0 flex-1">
+            <p id="logo-meta" class="text-xs text-muted mb-3">Loading…</p>
+            <div class="flex flex-wrap gap-2">
+              <label class="inline-flex items-center justify-center rounded px-4 py-2 text-sm font-medium text-paper bg-accent hover:bg-brand-800 cursor-pointer">
+                <input type="file" id="logo-file" accept="image/png,image/jpeg" class="sr-only" />
+                <span id="logo-choose">Upload new logo</span>
+              </label>
+              <button type="button" id="logo-reset" class="text-sm font-medium border border-rule px-4 py-2 rounded-sm hover:bg-rule/30">Use the default logo</button>
+            </div>
+            <p id="logo-error" class="mt-2 text-xs text-clay hidden"></p>
+          </div>
+        </div>
+      </section>
+
       <section id="sla-jobs" class="mb-10 hidden">
         <h2 class="font-display text-xl font-medium tracking-[-0.02em] mb-1">Maintenance jobs</h2>
         <p class="text-sm text-muted mb-4">Escalate overdue manager validations, send stage reminders, expire stale proposals, and mark past approved bookings completed. Prefer a scheduled task every 15 minutes; you can also run them here.</p>
@@ -169,7 +190,7 @@
   <script type="module">
     import '../js/app.js';
     import { session, logout } from '../js/auth.js';
-    import { getSettings, updateSettings, runSlaJobs } from '../js/api.js';
+    import { getSettings, updateSettings, runSlaJobs, getLogoInfo, uploadLogo, resetLogo, logoUrl } from '../js/api.js';
     import { toast } from '../components/toast.js';
 
     window.__pageInit = async function () {
@@ -181,6 +202,40 @@
       document.getElementById('btn-logout').addEventListener('click', () => logout());
 
       if (s?.role === 'Administrator') {
+        // ---------- company logo
+        document.getElementById('logo-section')?.classList.remove('hidden');
+        const logoImg = document.getElementById('logo-preview');
+        const logoMeta = document.getElementById('logo-meta');
+        const logoErr = document.getElementById('logo-error');
+        const showLogo = (info) => {
+          logoImg.src = logoUrl(info?.updatedAt || String(Date.now()));
+          logoMeta.textContent = info?.custom
+            ? `${info.fileName || 'Uploaded logo'} · ${info.width}×${info.height}px · ${Math.max(1, Math.round((info.size || 0) / 1024))} KB`
+            : 'Using the default logo.';
+          document.getElementById('logo-reset').classList.toggle('hidden', !info?.custom);
+        };
+        try { showLogo(await getLogoInfo()); } catch { logoMeta.textContent = 'Could not load the logo.'; }
+        document.getElementById('logo-file').addEventListener('change', async (e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          logoErr.classList.add('hidden');
+          if (!file) return;
+          if (!/^image\/(png|jpeg)$/.test(file.type)) { logoErr.textContent = 'Choose a PNG or JPEG image.'; logoErr.classList.remove('hidden'); return; }
+          if (file.size > 2 * 1024 * 1024) { logoErr.textContent = 'That file is over 2 MB.'; logoErr.classList.remove('hidden'); return; }
+          const label = document.getElementById('logo-choose');
+          label.textContent = 'Uploading…';
+          try {
+            const data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(new Error('Could not read the file.')); r.readAsDataURL(file); });
+            showLogo(await uploadLogo({ data, fileName: file.name }));
+            toast('Logo updated. New reports will use it.', 'success');
+          } catch (err) {
+            logoErr.textContent = err.message || 'Upload failed.'; logoErr.classList.remove('hidden');
+          } finally { label.textContent = 'Upload new logo'; }
+        });
+        document.getElementById('logo-reset').addEventListener('click', async () => {
+          try { showLogo(await resetLogo()); toast('Default logo restored.', 'success'); } catch (err) { toast(err.message || 'Could not reset the logo.', 'error'); }
+        });
+
         document.getElementById('sla-jobs')?.classList.remove('hidden');
         document.getElementById('btn-run-sla')?.addEventListener('click', async () => {
           const out = document.getElementById('sla-result');

@@ -105,8 +105,18 @@ const TONE = {
 };
 const LABEL = { 'Pending HR Decision': 'Sent for Reviewing Officer decision', 'Pending Manager Validation': 'Sent for manager validation', 'Manager Validated': 'Sent for Reviewing Officer decision' };
 
+/** A history note split into lines; "| Reason: ..." parts are highlighted so a comment never reads as one long sentence. */
+function noteHtml(reason) {
+  return String(reason).split(/\s\|\s/).map((part) => {
+    const m = part.match(/^(Reason|Note to reviewer):\s*([\s\S]*)$/);
+    return m ? `<p class="note flag"><b>${escapeHtml(m[1])}</b>${escapeHtml(m[2])}</p>` : `<p class="note">${escapeHtml(part)}</p>`;
+  }).join('');
+}
+
 function eventLabel(h) {
   if (!h.fromStatus) return 'Request submitted';
+  if (/^EMERGENCY OVERRIDE/i.test(h.reason || '')) return h.toStatus === 'Cancelled' ? 'Emergency override: booking cancelled' : 'Emergency override: booking edited';
+  if (/^Revised and resubmitted/i.test(h.reason || '')) return 'Revised and resubmitted by the requester';
   if (h.fromStatus === MANAGER_STAGE && FINAL_STAGE.includes(h.toStatus)) return 'Validated by manager';
   if (h.fromStatus === 'Reschedule Proposed' && h.toStatus === 'Rescheduled') return 'Reschedule accepted';
   if (h.fromStatus === 'Reschedule Proposed') return `Reschedule declined — back to ${h.toStatus}`;
@@ -124,7 +134,7 @@ export function timeline(booking) {
       <span class="dot ${TONE[h.toStatus] ?? ''}"></span>
       <div class="head"><span class="what">${escapeHtml(eventLabel(h))}</span><span class="when">${escapeHtml(formatDateTime(h.changedAt))}</span></div>
       <div class="who">${escapeHtml(actorOf(h) || 'System')}</div>
-      ${h.reason ? `<p class="note">${escapeHtml(h.reason)}</p>` : ''}
+      ${h.reason ? noteHtml(h.reason) : ''}
     </li>`).join('')}</ul>`;
 }
 

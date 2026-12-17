@@ -1,12 +1,12 @@
 let active = null;
 
-export function openModal({ title, bodyHtml, footerHtml, wide }) {
+export function openModal({ title, bodyHtml, footerHtml, wide, xl }) {
   closeModal();
   const el = document.createElement('div');
   el.className = 'modal-overlay';
   el.innerHTML = `
     <div class="modal-backdrop" data-close></div>
-    <div class="modal-panel ${wide ? 'wide' : ''}" role="dialog" aria-modal="true">
+    <div class="modal-panel ${xl ? 'xl' : wide ? 'wide' : ''}" role="dialog" aria-modal="true">
       <div class="modal-header">
         <h2>${title}</h2>
         <button type="button" class="modal-close" data-close aria-label="Close">×</button>

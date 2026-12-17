@@ -30,7 +30,8 @@
     import '../js/app.js';
     import { getActivityLogs } from '../js/api.js';
     import { dataTable } from '../components/data-table.js';
-    import { formatDateTime } from '../js/utils.js';
+    import { formatDateTime, escapeHtml } from '../js/utils.js';
+    import { openRecord } from '../components/detail-modal.js';
     import { toast } from '../components/toast.js';
 
     async function load(category) {
@@ -39,17 +40,31 @@
         const params = category ? { category } : {};
         const data = await getActivityLogs(params);
         const list = Array.isArray(data) ? data : data?.items || [];
+        // The table stays short: one line per entry. "See more" opens everything that was recorded.
+        const teaser = (d) => {
+          if (d == null) return '';
+          if (typeof d !== 'object') return String(d);
+          const bits = Object.entries(d).filter(([, v]) => v != null && typeof v !== 'object').slice(0, 2).map(([k, v]) => `${k}: ${v}`);
+          return bits.join(' · ');
+        };
         dataTable({
           container: el,
           columns: [
-            { key: 'timestamp', label: 'Timestamp', render: (r) => formatDateTime(r.timestamp) },
-            { key: 'actor', label: 'Actor', render: (r) => r.actor || '—' },
-            { key: 'action', label: 'Action', render: (r) => r.action || '—' },
-            { key: 'target', label: 'Target', render: (r) => r.target || '—' },
-            { key: 'details', label: 'Details', render: (r) => r.details || '—', sortable: false },
+            { key: 'timestamp', label: 'Timestamp', render: (r) => escapeHtml(formatDateTime(r.timestamp)) },
+            { key: 'actor', label: 'Actor', render: (r) => escapeHtml(r.actor || '—') },
+            { key: 'action', label: 'Action', render: (r) => escapeHtml(r.action || '—') },
+            { key: 'target', label: 'Target', render: (r) => escapeHtml(r.target || '—') },
+            { key: 'detail', label: 'Details', sortable: false, render: (r) => `<span class="clamp-1" style="max-width:260px">${escapeHtml(teaser(r.detail) || '—')}</span>` },
+            { key: 'more', label: '', sortable: false, render: () => '<span class="btn btn-outline btn-sm">See more</span>' },
           ],
           rows: list,
           empty: { title: 'No activity recorded.' },
+          onRowClick: (r) => openRecord({
+            title: r.action || 'Activity',
+            subtitle: formatDateTime(r.timestamp),
+            facts: [['When', formatDateTime(r.timestamp)], ['Actor', r.actor], ['Action', r.action], ['Target', r.target]],
+            data: r.detail,
+          }),
         });
       } catch {
         dataTable({

@@ -29,6 +29,7 @@
     import { getBookings, getUsers, getVenues, getActivityLogs } from '../js/api.js';
     import { load, counts, tile, panel, error, bookingItems, sortBy, trend, trendChart, quickLinks } from '../components/dashboard-kit.js';
     import { escapeHtml, formatDateTime } from '../js/utils.js';
+    import { reportExportPanel, bindReportExport } from '../components/report-export.js';
 
     window.__pageInit = async function () {
       const [bk, users, venues, logs] = await Promise.all([
@@ -51,16 +52,17 @@
         panel({ title: 'Booking trends', body: bk.error ? error(bk.error) : trendChart(trend(bk.items)) }) +
         panel({ title: 'Recent booking activity', link: 'all-bookings.html', body: bk.error ? error(bk.error) : bookingItems([...bk.items].sort(sortBy.updated), { limit: 8, empty: 'No bookings yet.' }) });
       document.getElementById('side-col').innerHTML =
+        reportExportPanel() +
         panel({ title: 'Shortcuts', body: quickLinks([
           { href: 'all-bookings.html', label: 'All bookings', icon: 'list' },
           { href: 'users.html', label: 'User management', icon: 'users' },
           { href: 'venues.html', label: 'Venue management', icon: 'map' },
-          { href: 'reports.html', label: 'Reports', icon: 'chart' },
           { href: 'settings.html', label: 'Settings', icon: 'settings' },
           { href: 'departments.html', label: 'Departments', icon: 'building' },
         ]) }) +
         panel({ title: 'Expired requests', link: 'all-bookings.html?status=Expired', body: bookingItems(bk.items.filter((b) => b.status === 'Expired'), { limit: 4, empty: 'No requests expired undecided.' }) }) +
         panel({ title: 'System activity', link: 'activity-logs.html', body: activity });
+      bindReportExport(document.getElementById('side-col'));
     };
   </script>
 </body>
