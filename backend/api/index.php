@@ -1121,6 +1121,12 @@ function route(string $method, string $path, array $body): void
         Permissions::require($user, 'reports.view');
         Response::json(ReportService::overview($_GET));
     }
+    // Management report for the Reports page: same data as the PDF. ?from=YYYY-MM-DD&to=YYYY-MM-DD (a single day by default).
+    if ($path === '/reports/daily' && $method === 'GET') {
+        $user = Auth::requireUser();
+        Permissions::require($user, 'reports.view');
+        Response::json(ReportService::daily($_GET, $user));
+    }
     if ($path === '/reports/export-pdf' && $method === 'GET') {
         $user = Auth::requireUser();
         Permissions::require($user, 'reports.view');

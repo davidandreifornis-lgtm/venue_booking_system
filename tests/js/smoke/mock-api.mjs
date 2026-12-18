@@ -163,6 +163,10 @@ export function makeFetch(state, user) {
     if ((m = path.match(/^\/notifications\/(\d+)\/read$/))) { state.notifications.find((n) => n.id === Number(m[1])).isRead = true; return { ok: true, status: 204, json: async () => null }; }
     if (path === '/activity-logs') return json(200, [{ timestamp: '2030-01-01 10:00', actor: 'Ada Admin', action: 'venue.update', target: 'venue 1' }]);
     if (path === '/settings') return json(200, {});
+    if (path === '/reports/daily') {
+      if (q.from > q.to) return json(422, { message: 'Choose a valid period (From must not be after To).' });
+      return json(200, state.report ? state.report(q) : []);
+    }
     if (path.startsWith('/reports')) return json(200, []);
     return json(404, { message: `Unmocked route ${method} ${path}` });
   };

@@ -131,6 +131,12 @@ export function getReportOverview(params = {}) {
   return request('GET', `/reports/overview${q ? `?${q}` : ''}`);
 }
 
+/** Management report (overview, venue utilization, activity, highlights, conclusion) for params { from, to }. */
+export function getDailyReport(params = {}) {
+  const q = new URLSearchParams(params).toString();
+  return request('GET', `/reports/daily${q ? `?${q}` : ''}`);
+}
+
 /** Download PDF report (uses session cookie). */
 export async function downloadReportPdf(params = {}) {
   const q = new URLSearchParams(params).toString();
@@ -148,7 +154,8 @@ export async function downloadReportPdf(params = {}) {
   const a = document.createElement('a');
   const objectUrl = URL.createObjectURL(blob);
   a.href = objectUrl;
-  a.download = `venue-report-${params.from || 'from'}_to_${params.to || 'to'}.pdf`;
+  const same = !params.to || params.to === params.from;
+  a.download = `venue-operational-report-${params.from || 'report'}${same ? '' : `_to_${params.to}`}.pdf`;
   document.body.appendChild(a);
   a.click();
   a.remove();

@@ -6,6 +6,8 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { makeState, makeFetch, USERS, nextWeekday, iso, plusDays } from './mock-api.mjs';
+const SAMPLE = JSON.parse(fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'sample-report.json'), 'utf8'));
+const SAMPLE_EMPTY = JSON.parse(fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'sample-report-empty.json'), 'utf8'));
 
 const require = createRequire(import.meta.url);
 const esbuild = require('esbuild');
@@ -105,10 +107,11 @@ for (const [key, expected] of [['employee', ['Dashboard', 'New Booking', 'My Boo
   const p = await open('reviewing-officer-dashboard', 'officer');
   const first = p.$('.stat-card .value')?.textContent;
   check('officer dashboard: awaiting-decision count excludes own request (expected 6)', first === '6', `got ${first}`);
-  check('officer dashboard: Generate report panel with this month as the default period', !!p.$('#rx-btn') && /^\d{4}-\d{2}-01$/.test(p.$('#rx-from').value) && p.$('#rx-from').value < p.$('#rx-to').value);
+  check('officer dashboard: Generate report panel defaults to today (a one-day report)', !!p.$('#rx-btn') && /^\d{4}-\d{2}-\d{2}$/.test(p.$('#rx-from').value) && p.$('#rx-from').value === p.$('#rx-to').value);
+  check('officer dashboard: panel links to the on-screen report', !!p.$('#report-export a[href="reports.html"]'));
   p.$('#rx-from').value = '2030-02-01'; p.$('#rx-to').value = '2030-01-01'; click(p.$('#rx-btn'));
   check('officer dashboard: export refuses a From date after the To date', !p.$('#rx-err').classList.contains('hidden') && /From/.test(p.$('#rx-err').textContent));
-  check('officer nav no longer has a Reports tab', !p.$$('.sidebar-nav a').some((a) => /Reports/i.test(a.textContent)));
+  check('officer nav has a Reports link', p.$$('.sidebar-nav a').some((a) => /Reports/i.test(a.textContent) && /reports\.html/.test(a.getAttribute('href'))));
   check('officer dashboard: lists a booking awaiting decision', /Event 3/.test(p.text()));
   check('officer dashboard: own booking is not in the awaiting list', !/Officer own event/.test(p.$$('.panel')[0]?.textContent || ''));
   p.close();
@@ -120,11 +123,59 @@ for (const [key, expected] of [['employee', ['Dashboard', 'New Booking', 'My Boo
 }
 {
   const p = await open('admin-dashboard', 'admin');
-  check('admin dashboard: Generate report panel, and no Reports link or tab', !!p.$('#rx-btn') && !p.$$('a').some((x) => /reports\.html/.test(x.getAttribute('href') || '')));
+  check('admin dashboard: Generate report panel, and a Reports link in the nav', !!p.$('#rx-btn') && p.$$('.sidebar-nav a').some((x) => /reports\.html/.test(x.getAttribute('href') || '')));
   const labels = p.$$('.stat-card .label').map((e) => e.textContent);
   check('admin dashboard: total/pending/approved/declined/completed/venues/users tiles', ['Total bookings', 'Pending', 'Approved', 'Declined', 'Completed', 'Venues', 'Users'].every((l) => labels.includes(l)), labels.join(','));
   check('admin dashboard: booking trend chart rendered from data', !!p.$('.bars') || /No requests were submitted/.test(p.text()));
   check('admin dashboard: shortcuts present', p.$$('.quick-links a').length >= 5);
+  p.close();
+}
+
+// ------------------------------------------------------------------ reports page
+{
+  const mk = (rep) => { const st = makeState(); st.report = rep; return st; };
+  const p = await open('reports', 'officer', { state: mk((q) => ({ ...SAMPLE, _q: q })) });
+  clean(p, 'reports (officer)');
+  const heads = p.$$('#report .panel-head h2').map((h) => h.textContent.trim());
+  check('reports: five sections in the agreed order', ['1. Daily Overview', '2. Venue Utilization Summary', '3. Booking Activity Summary', '4. Important Booking Highlights', '5. Management Conclusion'].every((h, i) => heads[i] === h), heads.join(' | '));
+  check('reports: defaults to today for both dates', p.$('#from').value === p.$('#to').value && /^\d{4}-\d{2}-\d{2}$/.test(p.$('#from').value));
+  check('reports: five summary cards (total, approved, pending, rejected/cancelled, venues used)', p.$$('.rp-stats .stat-card').length === 5 && p.$$('.rp-stats .value').map((v) => v.textContent).join(',') === '15,9,4,2,4', p.$$('.rp-stats .value').map((v) => v.textContent).join(','));
+  check('reports: paragraph under the overview', /15 booking requests were recorded/.test(p.text()));
+  const vt = p.$$('#report table')[0];
+  check('reports: venue table has exactly the requested columns (+ utilization indicator)', [...vt.querySelectorAll('th')].map((t) => t.textContent).join('|') === 'Venue|Total Bookings|Approved|Pending|Occupied Hours|Utilization');
+  check('reports: every venue is listed, including the ones with no bookings', vt.querySelectorAll('tbody tr').length === 8 && /Rooftop Terrace/.test(vt.textContent) && /Library Meeting Pod/.test(vt.textContent));
+  check('reports: utilization indicator shown (High / Unused)', /High · 92%/.test(vt.textContent) && /Unused/.test(vt.textContent));
+  check('reports: busiest / least / without-bookings text under the venue table', /Busiest:/.test(p.text()) && /Least utilized:/.test(p.text()) && /Without bookings:/.test(p.text()));
+  check('reports: activity table + interpretation', /Time Period/.test(p.text()) && /10:00 AM - 12:00 PM/.test(p.text()) && /Scheduling conflicts: 2 overlapping/.test(p.text()));
+  check('reports: highlights list pending, conflicts and schedule changes', /Pending bookings \(4\)/.test(p.text()) && /Scheduling conflicts \(2\)/.test(p.text()) && /Schedule changes \(3\)/.test(p.text()) && /Old Warehouse Hall is currently marked maintenance/.test(p.text()));
+  check('reports: highlight bookings link to their detail page', !!p.$('#report a.ref[href="booking-details.html?id=107"]'));
+  check('reports: ordinary bookings (e.g. BK-0101) are not repeated in highlights', !/BK-0101/.test(p.$$('#report section')[3].textContent));
+  check('reports: no charts on the page', p.$$('canvas').length === 0);
+  check('reports: conclusion shown', /Management attention is needed on 4 pending bookings/.test(p.text()));
+  // date filter drives the request
+  const seen = []; const f0 = p.w.fetch; p.w.fetch = (...a) => { seen.push(String(a[0])); return f0(...a); };
+  setVal(p, '#from', '2030-03-04'); await sleep(120);
+  check('reports: choosing a From date after To moves To along (one-day report)', p.$('#to').value === '2030-03-04');
+  check('reports: changing the date requests that period', seen.some((u) => /reports%2Fdaily/.test(u) && /from=2030-03-04/.test(u) && /to=2030-03-04/.test(u)), seen.join(' ; '));
+  setVal(p, '#to', '2030-03-01'); await sleep(80);
+  check('reports: invalid range shows a message and does not request', !p.$('#error').classList.contains('hidden') && /From/.test(p.$('#error').textContent));
+  click(p.$('#btn-yesterday')); await sleep(120);
+  check('reports: Yesterday button sets a one-day period and clears the error', p.$('#from').value === p.$('#to').value && p.$('#error').classList.contains('hidden'));
+  setVal(p, '#from', '2020-01-01'); setVal(p, '#to', '2030-03-01'); await sleep(80);
+  check('reports: a period over 366 days is refused', /366/.test(p.$('#error').textContent));
+  clean(p, 'reports after filter changes'); p.close();
+}
+{
+  const st = makeState(); st.report = () => SAMPLE_EMPTY;
+  const p = await open('reports', 'admin', { state: st });
+  check('reports (empty day): all venues still listed with zero bookings', p.$$('#report table')[0].querySelectorAll('tbody tr').length === 8);
+  check('reports (empty day): "all clear" instead of empty highlight tables', /All clear/.test(p.text()) && p.$$('#report section')[3].querySelectorAll('table').length === 0);
+  check('reports (empty day): no activity table, explanation only', p.$$('#report section')[2].querySelectorAll('table').length === 0 && /no activity pattern/.test(p.text()));
+  clean(p, 'reports (admin, empty)'); p.close();
+}
+{
+  const p = await open('reports', 'employee');
+  check('reports: employees are told they have no access', /Reports are for Reviewing Officers/.test(p.text()) && !p.$('#from'), p.errors.join('; '));
   p.close();
 }
 

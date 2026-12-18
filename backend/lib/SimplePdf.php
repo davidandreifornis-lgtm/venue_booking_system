@@ -51,6 +51,7 @@ class SimplePdf
     private string $runRight = '';
     private string $footer = '';
     private string $org = '';
+    private string $title = 'Venue Booking Report';
 
     /** @var array<int,int[]> */
     private static array $W = [];
@@ -235,6 +236,12 @@ class SimplePdf
     public function setOrganization(string $name): void
     {
         $this->org = $name;
+    }
+
+    /** Document title shown in the PDF viewer's tab / properties. */
+    public function setTitle(string $title): void
+    {
+        $this->title = $title;
     }
 
     public function setFooter(string $text): void
@@ -489,10 +496,11 @@ class SimplePdf
         $this->y -= 14;
     }
 
-    public function heading(string $text, int $level = 1): void
+    /** @param float|null $keep points that must stay free below the heading, else it moves to the next page (default 150 / 60) */
+    public function heading(string $text, int $level = 1, ?float $keep = null): void
     {
         $size = $level === 1 ? 13 : 10.5;
-        $this->space($level === 1 ? 150 : 60);
+        $this->space(min($keep ?? ($level === 1 ? 150 : 60), $this->pageH - 62 - $this->bottom));
         if ($level === 1) {
             $this->y -= 6;
             $this->rect($this->margin, $this->y - 15, 3.5, 17, self::BLUE);
@@ -730,7 +738,9 @@ class SimplePdf
                 $maxN = max($maxN, count($lines));
             }
             $rh = $maxN * $lh + 2 * $padY;
-            if ($this->y - $rh < $this->bottom) {
+            // 'reserve' keeps room for a note that follows the table: the last row moves to the next page together with it
+            $reserve = ($ri === count($rows) - 1) ? (float)($opts['reserve'] ?? 0) : 0.0;
+            if ($this->y - $rh - $reserve < $this->bottom) {
                 $this->pageBreak();
                 $drawHead();
             }
@@ -935,7 +945,7 @@ class SimplePdf
         foreach ($this->objects as $i => $body) {
             $this->objects[$i] = str_replace('__PAGES__', (string)$pagesObj, $body);
         }
-        $info = $this->obj('<< /Title (Venue Booking Report) /Producer (Venue Booking System) /Creator (Venue Booking System) >>');
+        $info = $this->obj('<< /Title (' . $this->esc($this->enc($this->title)) . ') /Producer (Venue Booking System) /Creator (Venue Booking System) >>');
         $catalog = $this->obj("<< /Type /Catalog /Pages {$pagesObj} 0 R >>");
 
         $pdf = "%PDF-1.4\n%\xE2\xE3\xCF\xD3\n";

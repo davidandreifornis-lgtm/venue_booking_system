@@ -11,301 +11,203 @@
   <link rel="stylesheet" href="../assets/css/tokens.css" />
   <link rel="stylesheet" href="../assets/css/shell.css" />
   <link rel="stylesheet" href="../assets/css/components.css" />
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="../assets/tailwind-config.js"></script>
-  <!-- Chart.js is bundled with the project (assets/vendor), so the charts work without internet access -->
-  <script src="../assets/vendor/chart.umd.js"></script>
+  <style>
+    .rp-section { margin-bottom: 14px; }
+    .rp-section .panel-head h2 { font-size: .95rem; }
+    .rp-note { margin: 0; padding: 10px 16px 12px; font-size: .84rem; line-height: 1.55; color: var(--text); border-top: 1px solid var(--border); background: var(--bg-2); }
+    .rp-note p { margin: 0 0 3px; }
+    .rp-note p:last-child { margin-bottom: 0; }
+    .rp-note b { font-weight: 600; }
+    .rp-legend { margin: 0; padding: 6px 16px 10px; font-size: .74rem; color: var(--text-muted); background: var(--bg-2); }
+    .rp-sub { margin: 0; padding: 12px 16px 6px; font-size: .84rem; font-weight: 600; }
+    .rp-sub span { color: var(--text-muted); font-weight: 400; }
+    .rp-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; padding: 14px 16px; }
+    @media (max-width: 900px) { .rp-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .rp-quick { display: flex; gap: 6px; align-items: flex-end; }
+    .rp-ok { margin: 0; padding: 14px 16px; }
+    .rp-loading { padding: 40px; text-align: center; color: var(--text-muted); font-size: .88rem; }
+    #report.is-loading { opacity: .55; pointer-events: none; }
+  </style>
 </head>
 <body data-page-title="Reports">
   <div id="app">
-    <div class="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-      <p class="text-sm text-muted max-w-2xl leading-relaxed">Venue utilisation, approval performance, and demand patterns. The PDF is a one-page summary (highlights, two small charts with short explanations, venue and department usage, and the latest overrides and revisions) for Reviewing Officers and Administrators.</p>
-      <div class="flex flex-wrap gap-2">
-        <button type="button" id="btn-pdf" class="px-4 py-2 text-sm bg-accent text-paper rounded-sm">Generate full PDF report</button>
-        <a id="ical" class="px-4 py-2 text-sm border border-rule rounded-sm hover:bg-rule/30" href="#">Download iCal</a>
+    <div class="page-head">
+      <div>
+        <h1 id="rp-title">Daily Operational Report</h1>
+        <p>Choose a date, or a period, to see venue use, booking activity and the items that need management attention. The PDF follows the same structure.</p>
+      </div>
+      <div class="page-actions">
+        <button type="button" id="btn-pdf" class="btn btn-primary">Download PDF</button>
       </div>
     </div>
 
-    <form id="filters" class="mb-8 grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
-      <div>
-        <label class="mb-1.5 block text-[11px] uppercase tracking-[0.08em] text-muted" for="from">From</label>
-        <input type="date" id="from" class="w-full rounded border border-rule bg-paper px-3 py-2 text-sm" />
-      </div>
-      <div>
-        <label class="mb-1.5 block text-[11px] uppercase tracking-[0.08em] text-muted" for="to">To</label>
-        <input type="date" id="to" class="w-full rounded border border-rule bg-paper px-3 py-2 text-sm" />
-      </div>
-      <div class="sm:col-span-2 flex gap-2">
-        <button type="submit" class="px-4 py-2 text-sm bg-accent text-paper rounded-sm">Apply</button>
-        <button type="button" id="btn-month" class="px-4 py-2 text-sm border border-rule rounded-sm">This month</button>
+    <form id="filters" class="panel" style="margin-bottom:14px">
+      <div class="filters">
+        <div class="f"><span>From</span><input type="date" id="from" class="form-control" required /></div>
+        <div class="f"><span>To</span><input type="date" id="to" class="form-control" required /></div>
+        <div class="rp-quick">
+          <button type="submit" class="btn btn-primary btn-sm" id="btn-generate">Generate report</button>
+          <button type="button" class="btn btn-outline btn-sm" id="btn-today">Today</button>
+          <button type="button" class="btn btn-outline btn-sm" id="btn-yesterday">Yesterday</button>
+        </div>
       </div>
     </form>
 
-    <div id="kpi" class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-8"></div>
-    <div id="error" class="hidden text-sm text-clay mb-4"></div>
-
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
-      <section class="lg:col-span-2">
-        <h3 class="font-display text-lg font-medium mb-1">Peak start hours</h3>
-        <p class="section-desc">How many bookings began at each hour of the day. Peaks show when venues are in highest demand.</p>
-        <div class="chart-wrap mb-3"><canvas id="chart-peaks"></canvas></div>
-        <div id="peaks-table" class="overflow-x-auto"></div>
-      </section>
-
-      <section>
-        <h3 class="font-display text-lg font-medium mb-1">Top venues</h3>
-        <p class="section-desc">Venues ranked by total approved hours in the selected period.</p>
-        <div class="chart-wrap mb-3" style="height:180px"><canvas id="chart-venues"></canvas></div>
-        <div id="venues" class="overflow-x-auto"></div>
-      </section>
-
-      <section>
-        <h3 class="font-display text-lg font-medium mb-1">Top departments</h3>
-        <p class="section-desc">Departments with the most approved bookings.</p>
-        <div class="chart-wrap mb-3" style="height:180px"><canvas id="chart-depts"></canvas></div>
-        <div id="depts" class="overflow-x-auto"></div>
-      </section>
-
-      <section>
-        <h3 class="font-display text-lg font-medium mb-1">Status breakdown</h3>
-        <p class="section-desc">Share of requests in each workflow status for the selected dates.</p>
-        <div class="chart-wrap mb-3" style="height:180px"><canvas id="chart-status"></canvas></div>
-        <div id="status" class="overflow-x-auto"></div>
-      </section>
-
-      <section>
-        <h3 class="font-display text-lg font-medium mb-1">Approval turnaround</h3>
-        <p class="section-desc">Average hours from creation through manager validation to final decision.</p>
-        <div id="turnaround" class="text-sm text-muted">Loading…</div>
-      </section>
-    </div>
+    <div id="error" class="notice error hidden" role="alert" style="margin-bottom:14px"></div>
+    <div id="report"><div class="rp-loading">Loading report…</div></div>
   </div>
 
   <script type="module">
     import '../js/app.js';
-    import { API_ENTRY, getReportOverview, downloadReportPdf } from '../js/api.js';
+    import { getDailyReport, downloadReportPdf } from '../js/api.js';
     import { escapeHtml } from '../js/utils.js';
     import { role } from '../js/auth.js';
     import { toast } from '../components/toast.js';
 
-    const fromEl = document.getElementById('from');
-    const toEl = document.getElementById('to');
-    const errEl = document.getElementById('error');
+    const MAX_DAYS = 366;
+    const $ = (id) => document.getElementById(id);
+    const fromEl = $('from'); const toEl = $('to'); const errEl = $('error'); const out = $('report');
+    let seq = 0;   // ignore answers that arrive after a newer request
 
-    const charts = { peaks: null, venues: null, depts: null, status: null };
-    const accent = '#3d6b66';
-    const muted = '#6b6560';
-    const rule = '#e8e4dd';
+    const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const e = escapeHtml;
+    const hrs = (h) => String(+Number(h || 0).toFixed(1));
 
-    function monthRange() {
-      const now = new Date();
-      const y = now.getFullYear();
-      const m = String(now.getMonth() + 1).padStart(2, '0');
-      const last = new Date(y, now.getMonth() + 1, 0).getDate();
-      fromEl.value = `${y}-${m}-01`;
-      toEl.value = `${y}-${m}-${String(last).padStart(2, '0')}`;
+    function setDay(d) { fromEl.value = toEl.value = iso(d); }
+    function problem() {
+      if (!fromEl.value || !toEl.value) return 'Choose both dates.';
+      if (fromEl.value > toEl.value) return '"From" must not be after "To".';
+      const days = (Date.parse(toEl.value) - Date.parse(fromEl.value)) / 864e5;
+      if (days >= MAX_DAYS) return `Choose a period of up to ${MAX_DAYS} days.`;
+      return '';
     }
+    function showError(msg) { errEl.textContent = msg || ''; errEl.classList.toggle('hidden', !msg); }
+    const params = () => ({ from: fromEl.value, to: toEl.value });
 
-    function params() {
-      return { from: fromEl.value, to: toEl.value };
+    const LEVEL = { High: 'badge-live', Moderate: 'badge-approved', Low: 'badge-pending', Unused: 'badge-cancelled', 'In use': 'badge-done', Peak: 'badge-primary', None: 'badge-cancelled' };
+    const badge = (text, level) => `<span class="badge ${LEVEL[level] || 'badge-done'}">${e(text)}</span>`;
+    const refLink = (id, ref) => id ? `<a class="ref" href="booking-details.html?id=${encodeURIComponent(id)}">${e(ref)}</a>` : e(ref);
+
+    function table(headers, rows, { num = [], center = [], label = '' } = {}) {
+      const cls = (i) => (num.includes(i) ? ' class="num"' : center.includes(i) ? ' style="text-align:center"' : '');
+      return `<div class="table-wrap" role="region" aria-label="${e(label)}" tabindex="0"><table class="table">
+        <thead><tr>${headers.map((h, i) => `<th${cls(i)}>${e(h)}</th>`).join('')}</tr></thead>
+        <tbody>${rows.map((r) => `<tr>${r.map((c, i) => `<td${cls(i)}>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
     }
+    const note = (lines) => `<div class="rp-note">${[].concat(lines).filter(Boolean).map((l) => `<p>${l}</p>`).join('')}</div>`;
+    const lead = (label, text) => `<b>${e(label)}:</b> ${e(text)}`;
+    const section = (n, title, body) => `<section class="panel rp-section"><div class="panel-head"><h2>${n ? n + '. ' : ''}${e(title)}</h2></div>${body}</section>`;
+    const stat = (label, value, tone, hint) => `<div class="stat-card${tone ? ' tone-' + tone : ''}"><p class="label">${e(label)}</p><p class="value">${e(String(value))}</p>${hint ? `<p class="hint">${e(hint)}</p>` : ''}</div>`;
 
-    function kpiCard(label, value, hint = '') {
-      return `<div class="border border-rule rounded-sm p-4">
-        <p class="text-[11px] uppercase tracking-[0.08em] text-muted">${escapeHtml(label)}</p>
-        <p class="mt-1 font-display text-2xl font-medium tracking-[-0.02em]">${escapeHtml(String(value ?? '—'))}</p>
-        ${hint ? `<p class="mt-1 text-xs text-muted">${escapeHtml(hint)}</p>` : ''}
-      </div>`;
-    }
+    function render(r) {
+      const m = r.meta; const o = r.overview; const a = r.attention;
+      $('rp-title').textContent = m.title;
+      const parts = [];
 
-    function renderTable(headers, rows, alignRight = []) {
-      if (!rows?.length) return '<p class="text-muted text-sm">No data for this period.</p>';
-      const head = headers.map((h, i) =>
-        `<th class="${alignRight.includes(i) ? 'num' : ''}">${escapeHtml(h)}</th>`
-      ).join('');
-      const body = rows.map((r) =>
-        `<tr>${r.map((c, i) =>
-          `<td class="${alignRight.includes(i) ? 'num' : ''}">${escapeHtml(String(c ?? '—'))}</td>`
-        ).join('')}</tr>`
-      ).join('');
-      return `<table class="report-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
-    }
+      // 1. overview
+      parts.push(section(1, m.single ? 'Daily Overview' : 'Overview',
+        `<div class="rp-stats">${[
+          stat('Total bookings', o.total, 'blue'),
+          stat('Approved', o.approved, 'green'),
+          stat('Pending', o.pending, o.pending ? 'amber' : ''),
+          stat('Rejected / cancelled', o.closed, ''),
+          stat('Venues used', o.venuesUsed, 'blue', `of ${o.venuesTotal} venue${o.venuesTotal === 1 ? '' : 's'}`),
+        ].join('')}</div>${note(e(o.summary))}`));
 
-    function destroyChart(key) {
-      if (charts[key]) {
-        charts[key].destroy();
-        charts[key] = null;
+      // 2. venue utilization
+      const vrows = r.venues.rows.map((v) => {
+        const text = v.utilization !== null && v.minutes > 0 ? `${v.level} · ${Math.round(v.utilization)}%` : v.level;
+        return [`${e(v.name)}${v.note ? ` <span class="muted">(${e(v.note)})</span>` : ''}`, v.total, v.approved, v.pending, hrs(v.hours), badge(text, v.level)];
+      });
+      const n = r.venues.notes;
+      parts.push(section(2, 'Venue Utilization Summary',
+        (vrows.length ? table(['Venue', 'Total Bookings', 'Approved', 'Pending', 'Occupied Hours', 'Utilization'], vrows, { num: [1, 2, 3, 4], center: [5], label: 'Venue utilization' })
+          : '<div class="empty-state"><p>No venues are registered.</p></div>')
+        + note([lead('Busiest', n.busiest || 'no venue has approved bookings in this period.'), n.least && lead('Least utilized', n.least), lead('Without bookings', n.none || 'none, every venue has at least one booking.')])
+        + `<p class="rp-legend">${e(r.venues.legend)}</p>`));
+
+      // 3. booking activity
+      const act = r.activity;
+      parts.push(section(3, 'Booking Activity Summary',
+        (act.rows.length ? table([`Time Period (start time)`, 'Bookings', 'Approved', 'Pending', 'Overlaps', 'Activity'],
+          act.rows.map((x) => [e(x.label), x.bookings, x.approved, x.pending, x.overlaps, badge(x.level, x.level)]), { num: [1, 2, 3, 4], center: [5], label: 'Booking activity by time period' }) : '')
+        + note(act.summary.map(e))));
+
+      // 4. highlights
+      const h = [];
+      if (a.pending.total) {
+        h.push(`<h3 class="rp-sub">Pending bookings <span>(${a.pending.total})</span></h3>`
+          + table(['Booking', 'Venue', m.whenHeader, 'Waiting on', 'Waiting', 'Note'],
+            a.pending.rows.map((p) => [refLink(p.id, p.ref), e(p.venue), e(p.when), e(p.waitingOn), e(p.waiting), e(p.note)]), { label: 'Pending bookings' })
+          + note(e(a.pending.summary.join(' ') + (a.pending.hidden ? ` The ${a.pending.rows.length} longest-waiting are listed; ${a.pending.hidden} more are in Pending Decisions.` : ''))));
       }
-    }
+      if (a.conflicts.total) {
+        h.push(`<h3 class="rp-sub">Scheduling conflicts <span>(${a.conflicts.total})</span></h3>`
+          + table(['Venue', m.single ? 'Overlap' : 'Date / overlap', 'Bookings', 'Type'],
+            a.conflicts.rows.map((c) => [e(c.venue), e(c.when),
+              `${refLink(c.a.id, c.a.ref)} <span class="muted">(${e(c.a.status)})</span> and ${refLink(c.b.id, c.b.ref)} <span class="muted">(${e(c.b.status)})</span>`,
+              `<span class="badge ${c.confirmed ? 'badge-declined' : 'badge-pending'}">${e(c.kind)}</span>`]), { center: [3], label: 'Scheduling conflicts' })
+          + note(e(a.conflicts.summary.join(' ') + (a.conflicts.hidden ? ` ${a.conflicts.hidden} more not shown.` : ''))));
+      }
+      if (a.changes.total) {
+        h.push(`<h3 class="rp-sub">Schedule changes <span>(${a.changes.total})</span></h3>`
+          + table(['Booking', 'Change', 'Details', 'Reason'],
+            a.changes.rows.map((c) => [refLink(c.id, c.ref), e(c.label), e(c.what), e(c.reason || '—')]), { label: 'Schedule changes' })
+          + note(e(a.changes.summary.join(' ') + (a.changes.hidden ? ` The latest ${a.changes.rows.length} are listed; ${a.changes.hidden} more are in the booking histories.` : ''))));
+      }
+      if (a.other.length) h.push(`<h3 class="rp-sub">Other issues</h3>${note(a.other.map(e))}`);
+      parts.push(section(4, 'Important Booking Highlights',
+        h.length ? h.join('') : '<p class="rp-ok"><span class="badge badge-approved">All clear</span> No pending bookings, scheduling conflicts, significant schedule changes or other issues need management attention.</p>'));
 
-    function makeLineChart(canvasId, labels, data, label) {
-      const key = canvasId.replace('chart-', '');
-      destroyChart(key);
-      const ctx = document.getElementById(canvasId);
-      if (!ctx) return;
-      charts[key] = new Chart(ctx, {
-        type: 'line',
-        data: {
-          labels,
-          datasets: [{
-            label,
-            data,
-            borderColor: accent,
-            backgroundColor: 'rgba(61, 107, 102, 0.12)',
-            fill: true,
-            tension: 0.25,
-            pointRadius: 3,
-            pointBackgroundColor: accent,
-          }],
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          plugins: { legend: { display: false } },
-          scales: {
-            x: { grid: { color: rule }, ticks: { color: muted, maxRotation: 0 } },
-            y: { beginAtZero: true, grid: { color: rule }, ticks: { color: muted, precision: 0 } },
-          },
-        },
-      });
-    }
+      // 5. conclusion
+      parts.push(section(5, 'Management Conclusion', `<div class="rp-note" style="border-top:0">${e(r.conclusion)}</div>`));
 
-    function makeBarChart(canvasId, labels, data, label, horizontal = true) {
-      const key = canvasId.replace('chart-', '');
-      destroyChart(key);
-      const ctx = document.getElementById(canvasId);
-      if (!ctx) return;
-      charts[key] = new Chart(ctx, {
-        type: 'bar',
-        data: {
-          labels,
-          datasets: [{
-            label,
-            data,
-            backgroundColor: accent,
-            borderRadius: 2,
-            maxBarThickness: 22,
-          }],
-        },
-        options: {
-          indexAxis: horizontal ? 'y' : 'x',
-          responsive: true,
-          maintainAspectRatio: false,
-          plugins: { legend: { display: false } },
-          scales: {
-            x: { beginAtZero: true, grid: { color: rule }, ticks: { color: muted, precision: 0 } },
-            y: { grid: { display: false }, ticks: { color: muted } },
-          },
-        },
-      });
+      out.innerHTML = parts.join('') + `<p class="muted" style="font-size:.74rem;margin:0 0 10px">${e(m.dateLabel)} · generated ${e(new Date(m.generatedAt * 1000).toLocaleString())} · bookings are counted by event date.</p>`;
     }
 
     async function load() {
-      errEl.classList.add('hidden');
+      const bad = problem();
+      showError(bad);
+      if (bad) return;
+      const mine = ++seq;
+      out.classList.add('is-loading');
       try {
-        const o = await getReportOverview(params());
-
-        document.getElementById('kpi').innerHTML = [
-          kpiCard('Total requests', o.totalRequests, 'All submitted requests'),
-          kpiCard('Approved', o.approvedCount, `${o.approvalRate}% approval rate`),
-          kpiCard('Booked hours', o.bookedHours, 'Approved / completed only'),
-          kpiCard('Still open', o.openCount, `Declined ${o.declinedCount} · Cancelled ${o.cancelledCount}`),
-        ].join('');
-
-        const peaksChrono = [...(o.peakHours || [])].sort((a, b) => a.hour - b.hour);
-        makeLineChart(
-          'chart-peaks',
-          peaksChrono.map((p) => p.label),
-          peaksChrono.map((p) => p.bookingCount),
-          'Bookings starting'
-        );
-        const peaksRanked = [...(o.peakHours || [])]
-          .sort((a, b) => b.bookingCount - a.bookingCount)
-          .slice(0, 10);
-        document.getElementById('peaks-table').innerHTML = renderTable(
-          ['Start hour', 'Bookings'],
-          peaksRanked.map((p) => [p.label, p.bookingCount]),
-          [1]
-        );
-
-        const venues = o.topVenues || [];
-        makeBarChart(
-          'chart-venues',
-          venues.map((v) => v.venueName),
-          venues.map((v) => v.totalHours),
-          'Hours'
-        );
-        document.getElementById('venues').innerHTML = renderTable(
-          ['Venue', 'Hours', 'Bookings', 'Avg att.'],
-          venues.map((v) => [v.venueName, v.totalHours, v.bookingCount, v.avgAttendees]),
-          [1, 2, 3]
-        );
-
-        const depts = o.topDepartments || [];
-        makeBarChart(
-          'chart-depts',
-          depts.map((d) => d.departmentName),
-          depts.map((d) => d.count),
-          'Bookings'
-        );
-        document.getElementById('depts').innerHTML = renderTable(
-          ['Department', 'Approved bookings'],
-          depts.map((d) => [d.departmentName, d.count]),
-          [1]
-        );
-
-        const statuses = o.statusSummary || [];
-        const totalS = statuses.reduce((s, x) => s + x.count, 0) || 1;
-        makeBarChart(
-          'chart-status',
-          statuses.map((s) => s.status),
-          statuses.map((s) => s.count),
-          'Count'
-        );
-        document.getElementById('status').innerHTML = renderTable(
-          ['Status', 'Count', 'Share'],
-          statuses.map((s) => [s.status, s.count, `${Math.round((100 * s.count) / totalS * 10) / 10}%`]),
-          [1, 2]
-        );
-
-        const t = o.turnaround || {};
-        document.getElementById('turnaround').innerHTML = t.sampleSize
-          ? `<div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              ${kpiCard('To manager (hrs)', t.avgHoursToManager ?? '—', 'Created → validation')}
-              ${kpiCard('To final decision (hrs)', t.avgHoursToFinal ?? '—', 'Manager → decision')}
-              ${kpiCard('End-to-end (hrs)', t.avgHoursTotal ?? '—', `n = ${t.sampleSize}`)}
-            </div>`
-          : '<p class="text-muted">Not enough decided bookings in this period.</p>';
-
-        const q = new URLSearchParams({ r: '/calendar/ical', from: fromEl.value, to: toEl.value });
-        document.getElementById('ical').href = `${API_ENTRY}?${q.toString()}`;
-      } catch (e) {
-        errEl.textContent = e.message || 'Unable to load reports.';
-        errEl.classList.remove('hidden');
+        const r = await getDailyReport(params());
+        if (mine !== seq) return;
+        render(r);
+      } catch (err) {
+        if (mine !== seq) return;
+        showError(err.message || 'Unable to load the report.');
+        out.innerHTML = '';
+      } finally {
+        if (mine === seq) out.classList.remove('is-loading');
       }
     }
 
     window.__pageInit = async function () {
-      // Reports are for the Reviewing Officer and Administrator side only (the server enforces this too).
       if (!['ReviewingOfficer', 'Administrator'].includes(role())) {
-        document.getElementById('app').innerHTML = '<div class="p-8 text-sm text-muted">Reports are available to Reviewing Officers and Administrators only.</div>';
+        ($('app') || document.querySelector('.page-body')).innerHTML = '<div class="empty-state"><h3>Reports are for Reviewing Officers and Administrators</h3><p>Your account does not have access to this page.</p></div>';
         return;
       }
-      monthRange();
-      document.getElementById('btn-month').addEventListener('click', () => { monthRange(); load(); });
-      document.getElementById('filters').addEventListener('submit', (e) => { e.preventDefault(); load(); });
-      document.getElementById('btn-pdf').addEventListener('click', async () => {
-        const btn = document.getElementById('btn-pdf');
-        const label = btn.textContent;
-        btn.disabled = true; btn.textContent = 'Preparing report…';
-        try {
-          await downloadReportPdf(params());
-          toast('PDF download started.', 'success');
-        } catch (e) {
-          toast(e.message || 'PDF export failed.', 'error');
-        } finally {
-          btn.disabled = false; btn.textContent = label;
-        }
+      const q = new URLSearchParams(location.search);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(q.get('from') || '')) {
+        fromEl.value = q.get('from');
+        toEl.value = /^\d{4}-\d{2}-\d{2}$/.test(q.get('to') || '') ? q.get('to') : q.get('from');
+      } else setDay(new Date());
+
+      $('filters').addEventListener('submit', (ev) => { ev.preventDefault(); load(); });
+      // Picking a new "From" later than "To" moves "To" along, so one click gives a single-day report.
+      fromEl.addEventListener('change', () => { if (toEl.value < fromEl.value) toEl.value = fromEl.value; load(); });
+      toEl.addEventListener('change', load);
+      $('btn-today').addEventListener('click', () => { setDay(new Date()); load(); });
+      $('btn-yesterday').addEventListener('click', () => { const d = new Date(); d.setDate(d.getDate() - 1); setDay(d); load(); });
+      $('btn-pdf').addEventListener('click', async () => {
+        const bad = problem(); showError(bad); if (bad) return;
+        const btn = $('btn-pdf'); const label = btn.textContent;
+        btn.disabled = true; btn.textContent = 'Preparing PDF…';
+        try { await downloadReportPdf(params()); toast('PDF download started.', 'success'); }
+        catch (err) { toast(err.message || 'PDF export failed.', 'error'); }
+        finally { btn.disabled = false; btn.textContent = label; }
       });
       await load();
     };

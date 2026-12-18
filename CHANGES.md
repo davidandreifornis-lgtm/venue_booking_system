@@ -1,3 +1,20 @@
+# Update: management-oriented Reports (daily operational report)
+
+The Reports module is now a concise report for management, driven by the date filter (one day by default, or any period up to 366 days).
+The Reports page and the PDF use the same data (`ReportService::collect()`), so they always agree.
+
+1. **Daily Overview**: total / approved / pending / rejected-cancelled / venues used, with a short paragraph.
+2. **Venue Utilization Summary**: every registered venue (zero-booking venues included; deactivated ones only if they have bookings in the period). Venue, Total, Approved, Pending, Occupied Hours, plus a utilization indicator (occupied hours / operating hours: High 60%+, Moderate 30-59%, Low, Unused). Busiest, least utilized and no-booking venues are named underneath.
+3. **Booking Activity Summary**: two-hour periods by start time (Bookings, Approved, Pending, Overlaps, Activity) with a short interpretation.
+4. **Important Booking Highlights**: only items needing attention: pending bookings (longest wait first, flags for >48 h, passed event dates, SLA-overdue), overlapping schedules (confirmed overlaps vs competing requests), significant schedule changes (emergency overrides, accepted reschedules, cancellations of approved bookings, revisions that moved venue/date/time) and venues marked unavailable that still have upcoming bookings.
+5. **Management Conclusion**, and a PDF with the same structure that runs to as many pages as needed.
+
+Definitions: *Approved* = Approved / Rescheduled / Completed. *Pending* = every unresolved request (manager, reviewing officer, revision requested, reschedule proposed). Bookings are counted by event date. Occupied hours count approved bookings only, overlaps counted once.
+
+Changes: `GET /reports/daily` (new), `/reports/export-pdf` rebuilt, `pages/reports.html` rebuilt (no charts), Reports link added to the Reviewing Officer and Administrator navigation (this replaces the earlier "no Reports tab" decision), dashboard "Generate report" panel now defaults to today and links to the page. The older JSON endpoints (`/reports/overview`, `utilization`, `peak-hours`, ...) are unchanged. Tests: `tests/ReportServiceTest.php` (pure, no booking data needed) and new Reports checks in `tests/js/smoke`.
+
+---
+
 # Update: full-booking edits, documented changes, one-page PDF report, editable logo, "See more" modals
 
 **Apply `database/19_booking_revisions.sql` and `database/20_branding.sql` once** (safe to re-run; new installs get both through `00_FULL_RESET.sql`).

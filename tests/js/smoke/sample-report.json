@@ -1,0 +1,379 @@
+{
+    "meta": {
+        "from": "2026-12-17",
+        "to": "2026-12-17",
+        "venue": null,
+        "department": null,
+        "tz": "Asia\/Manila",
+        "generatedAt": 1797491040,
+        "generatedBy": "Maria Santos",
+        "role": "Reviewing Officer",
+        "reportId": "VBR-20261217-150400",
+        "org": "AM-EUROPHARMA Corporation",
+        "single": true,
+        "title": "Daily Operational Report",
+        "dateLabel": "Thursday, 17 December 2026",
+        "whenHeader": "Time",
+        "days": 1
+    },
+    "overview": {
+        "total": 15,
+        "approved": 9,
+        "pending": 4,
+        "closed": 2,
+        "rejected": 1,
+        "cancelled": 1,
+        "other": 0,
+        "venuesUsed": 4,
+        "venuesTotal": 8,
+        "occupiedHours": 14.3,
+        "approvalRate": 90,
+        "summary": "15 booking requests were recorded on 17 December 2026 across 6 venues: 9 approved, 4 pending and 2 rejected or cancelled. Approved bookings occupy 14.3 venue-hours, with 4 of 8 venues in use. 90% of decided requests were approved."
+    },
+    "venues": {
+        "rows": [
+            {
+                "id": 1,
+                "name": "Main Conference Hall",
+                "note": "",
+                "total": 5,
+                "approved": 5,
+                "pending": 0,
+                "minutes": 495,
+                "hours": 8.3,
+                "utilization": 91.7,
+                "level": "High"
+            },
+            {
+                "id": 2,
+                "name": "Training Room A",
+                "note": "",
+                "total": 3,
+                "approved": 2,
+                "pending": 1,
+                "minutes": 240,
+                "hours": 4,
+                "utilization": 44.4,
+                "level": "Moderate"
+            },
+            {
+                "id": 3,
+                "name": "Boardroom",
+                "note": "",
+                "total": 3,
+                "approved": 1,
+                "pending": 2,
+                "minutes": 60,
+                "hours": 1,
+                "utilization": 11.1,
+                "level": "Low"
+            },
+            {
+                "id": 6,
+                "name": "Old Warehouse Hall",
+                "note": "maintenance",
+                "total": 1,
+                "approved": 1,
+                "pending": 0,
+                "minutes": 60,
+                "hours": 1,
+                "utilization": 11.1,
+                "level": "Low"
+            },
+            {
+                "id": 4,
+                "name": "Cafeteria Annex",
+                "note": "",
+                "total": 2,
+                "approved": 0,
+                "pending": 0,
+                "minutes": 0,
+                "hours": 0,
+                "utilization": 0,
+                "level": "Unused"
+            },
+            {
+                "id": 5,
+                "name": "Innovation Lab",
+                "note": "",
+                "total": 1,
+                "approved": 0,
+                "pending": 1,
+                "minutes": 0,
+                "hours": 0,
+                "utilization": 0,
+                "level": "Unused"
+            },
+            {
+                "id": 8,
+                "name": "Library Meeting Pod",
+                "note": "",
+                "total": 0,
+                "approved": 0,
+                "pending": 0,
+                "minutes": 0,
+                "hours": 0,
+                "utilization": 0,
+                "level": "Unused"
+            },
+            {
+                "id": 7,
+                "name": "Rooftop Terrace",
+                "note": "",
+                "total": 0,
+                "approved": 0,
+                "pending": 0,
+                "minutes": 0,
+                "hours": 0,
+                "utilization": 0,
+                "level": "Unused"
+            }
+        ],
+        "notes": {
+            "busiest": "Main Conference Hall (8.3 h, 5 approved); Training Room A (4 h, 2 approved)",
+            "least": "Old Warehouse Hall (1 h, 1 approved); Boardroom (1 h, 1 approved)",
+            "none": "Library Meeting Pod and Rooftop Terrace."
+        },
+        "legend": "Utilization = occupied hours \/ operating hours in the day. High 60% and above, Moderate 30-59%, Low under 30%."
+    },
+    "activity": {
+        "rows": [
+            {
+                "label": "Before 8:00 AM",
+                "outside": true,
+                "bookings": 1,
+                "approved": 1,
+                "pending": 0,
+                "overlaps": 0,
+                "share": 8,
+                "level": "Low"
+            },
+            {
+                "label": "8:00 AM - 10:00 AM",
+                "outside": false,
+                "bookings": 3,
+                "approved": 2,
+                "pending": 1,
+                "overlaps": 0,
+                "share": 23,
+                "level": "High"
+            },
+            {
+                "label": "10:00 AM - 12:00 PM",
+                "outside": false,
+                "bookings": 4,
+                "approved": 3,
+                "pending": 1,
+                "overlaps": 2,
+                "share": 31,
+                "level": "Peak"
+            },
+            {
+                "label": "12:00 PM - 2:00 PM",
+                "outside": false,
+                "bookings": 1,
+                "approved": 1,
+                "pending": 0,
+                "overlaps": 0,
+                "share": 8,
+                "level": "Low"
+            },
+            {
+                "label": "2:00 PM - 4:00 PM",
+                "outside": false,
+                "bookings": 3,
+                "approved": 2,
+                "pending": 1,
+                "overlaps": 0,
+                "share": 23,
+                "level": "High"
+            },
+            {
+                "label": "4:00 PM - 5:00 PM",
+                "outside": false,
+                "bookings": 1,
+                "approved": 0,
+                "pending": 1,
+                "overlaps": 0,
+                "share": 8,
+                "level": "Low"
+            }
+        ],
+        "total": 13,
+        "peak": 4,
+        "summary": [
+            "Busiest: 10:00 AM - 12:00 PM (4 bookings, 31% of the day's bookings).",
+            "Low activity: 12:00 PM - 2:00 PM and 4:00 PM - 5:00 PM (1 booking each).",
+            "Scheduling conflicts: 2 overlapping schedules (1 between confirmed bookings, 1 involving a pending request). Details in section 4."
+        ],
+        "overlaps": 2
+    },
+    "attention": {
+        "pending": {
+            "rows": [
+                {
+                    "id": 107,
+                    "ref": "BK-0107",
+                    "venue": "Boardroom",
+                    "date": "2026-12-17",
+                    "start": "10:30",
+                    "end": "11:30",
+                    "when": "10:30 AM - 11:30 AM",
+                    "waitingOn": "Reviewing Officer",
+                    "waitHours": 126.06666666666666,
+                    "waiting": "5 days",
+                    "passed": false,
+                    "overdue": false,
+                    "note": "Overlaps BK-0106",
+                    "forApproval": true
+                },
+                {
+                    "id": 111,
+                    "ref": "BK-0111",
+                    "venue": "Training Room A",
+                    "date": "2026-12-17",
+                    "start": "16:00",
+                    "end": "17:00",
+                    "when": "4:00 PM - 5:00 PM",
+                    "waitingOn": "Requester (revision)",
+                    "waitHours": 52.06666666666667,
+                    "waiting": "2 days",
+                    "passed": false,
+                    "overdue": false,
+                    "note": "",
+                    "forApproval": false
+                },
+                {
+                    "id": 112,
+                    "ref": "BK-0112",
+                    "venue": "Innovation Lab",
+                    "date": "2026-12-17",
+                    "start": "09:00",
+                    "end": "10:00",
+                    "when": "9:00 AM - 10:00 AM",
+                    "waitingOn": "Reviewing Officer",
+                    "waitHours": 29.066666666666666,
+                    "waiting": "29 h",
+                    "passed": false,
+                    "overdue": true,
+                    "note": "Flagged overdue",
+                    "forApproval": true
+                },
+                {
+                    "id": 108,
+                    "ref": "BK-0108",
+                    "venue": "Boardroom",
+                    "date": "2026-12-17",
+                    "start": "15:00",
+                    "end": "16:00",
+                    "when": "3:00 PM - 4:00 PM",
+                    "waitingOn": "Manager",
+                    "waitHours": 2.066666666666667,
+                    "waiting": "2 h",
+                    "passed": false,
+                    "overdue": false,
+                    "note": "",
+                    "forApproval": true
+                }
+            ],
+            "total": 4,
+            "hidden": 0,
+            "over48": 2,
+            "passed": 0,
+            "forApproval": 3,
+            "summary": [
+                "3 await approval and 1 awaits the requester (revision or new time).",
+                "2 have waited more than 48 hours."
+            ]
+        },
+        "conflicts": {
+            "rows": [
+                {
+                    "venue": "Main Conference Hall",
+                    "when": "11:30 AM - 12:00 PM",
+                    "bookings": "BK-0102 (approved) and BK-0113 (approved)",
+                    "kind": "Confirmed overlap",
+                    "confirmed": true,
+                    "a": {
+                        "id": 102,
+                        "ref": "BK-0102",
+                        "status": "Approved"
+                    },
+                    "b": {
+                        "id": 113,
+                        "ref": "BK-0113",
+                        "status": "Approved"
+                    }
+                },
+                {
+                    "venue": "Boardroom",
+                    "when": "10:30 AM - 11:00 AM",
+                    "bookings": "BK-0106 (approved) and BK-0107 (pending review)",
+                    "kind": "Competing requests",
+                    "confirmed": false,
+                    "a": {
+                        "id": 106,
+                        "ref": "BK-0106",
+                        "status": "Approved"
+                    },
+                    "b": {
+                        "id": 107,
+                        "ref": "BK-0107",
+                        "status": "Pending HR Decision"
+                    }
+                }
+            ],
+            "total": 2,
+            "confirmed": 1,
+            "hidden": 0,
+            "summary": [
+                "1 confirmed overlap means two approved bookings hold the same venue time and should be resolved first.",
+                "1 pending request competes for an occupied or contested slot; approving one will trigger the automatic handling of the other."
+            ]
+        },
+        "changes": {
+            "rows": [
+                {
+                    "id": 106,
+                    "ref": "BK-0106",
+                    "venue": "Boardroom",
+                    "type": "Override",
+                    "label": "Emergency override",
+                    "what": "Time: 9:00 AM - 10:00 AM → 10:00 AM - 11:00 AM",
+                    "reason": "CEO briefing moved here",
+                    "at": "2026-12-16 03:00:00"
+                },
+                {
+                    "id": 105,
+                    "ref": "BK-0105",
+                    "venue": "Training Room A",
+                    "type": "Rescheduled",
+                    "label": "Rescheduled",
+                    "what": "Now 2:00 PM - 3:00 PM",
+                    "reason": "Accepted the proposed schedule",
+                    "at": "2026-12-15 08:00:00"
+                },
+                {
+                    "id": 110,
+                    "ref": "BK-0110",
+                    "venue": "Cafeteria Annex",
+                    "type": "Cancelled",
+                    "label": "Cancelled after approval",
+                    "what": "Approved booking cancelled",
+                    "reason": "Event postponed by the requester",
+                    "at": "2026-12-14 08:00:00"
+                }
+            ],
+            "total": 3,
+            "hidden": 0,
+            "summary": [
+                "3 significant schedule changes: 1 emergency override, 1 rescheduled, 1 cancelled after approval."
+            ]
+        },
+        "other": [
+            "Old Warehouse Hall is currently marked maintenance but has 1 upcoming booking in this period (BK-0115)."
+        ],
+        "count": 10
+    },
+    "conclusion": "Management attention is needed on 4 pending bookings (2 waiting over 48 hours), 2 scheduling conflicts (1 between confirmed bookings), review of 3 significant schedule changes and 1 other issue. Venue use was led by Main Conference Hall (8.3 occupied hours); 2 of 8 venues have no bookings and could absorb additional demand."
+}

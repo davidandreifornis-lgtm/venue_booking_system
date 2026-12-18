@@ -1,0 +1,176 @@
+{
+    "meta": {
+        "from": "2026-12-17",
+        "to": "2026-12-17",
+        "venue": null,
+        "department": null,
+        "tz": "Asia\/Manila",
+        "generatedAt": 1797491040,
+        "generatedBy": "Maria Santos",
+        "role": "Reviewing Officer",
+        "reportId": "VBR-20261217-150400",
+        "org": "AM-EUROPHARMA Corporation",
+        "single": true,
+        "title": "Daily Operational Report",
+        "dateLabel": "Thursday, 17 December 2026",
+        "whenHeader": "Time",
+        "days": 1
+    },
+    "overview": {
+        "total": 0,
+        "approved": 0,
+        "pending": 0,
+        "closed": 0,
+        "rejected": 0,
+        "cancelled": 0,
+        "other": 0,
+        "venuesUsed": 0,
+        "venuesTotal": 8,
+        "occupiedHours": 0,
+        "approvalRate": null,
+        "summary": "No booking requests are recorded on 17 December 2026. All 8 registered venues are free in this day."
+    },
+    "venues": {
+        "rows": [
+            {
+                "id": 3,
+                "name": "Boardroom",
+                "note": "",
+                "total": 0,
+                "approved": 0,
+                "pending": 0,
+                "minutes": 0,
+                "hours": 0,
+                "utilization": 0,
+                "level": "Unused"
+            },
+            {
+                "id": 4,
+                "name": "Cafeteria Annex",
+                "note": "",
+                "total": 0,
+                "approved": 0,
+                "pending": 0,
+                "minutes": 0,
+                "hours": 0,
+                "utilization": 0,
+                "level": "Unused"
+            },
+            {
+                "id": 5,
+                "name": "Innovation Lab",
+                "note": "",
+                "total": 0,
+                "approved": 0,
+                "pending": 0,
+                "minutes": 0,
+                "hours": 0,
+                "utilization": 0,
+                "level": "Unused"
+            },
+            {
+                "id": 8,
+                "name": "Library Meeting Pod",
+                "note": "",
+                "total": 0,
+                "approved": 0,
+                "pending": 0,
+                "minutes": 0,
+                "hours": 0,
+                "utilization": 0,
+                "level": "Unused"
+            },
+            {
+                "id": 1,
+                "name": "Main Conference Hall",
+                "note": "",
+                "total": 0,
+                "approved": 0,
+                "pending": 0,
+                "minutes": 0,
+                "hours": 0,
+                "utilization": 0,
+                "level": "Unused"
+            },
+            {
+                "id": 6,
+                "name": "Old Warehouse Hall",
+                "note": "",
+                "total": 0,
+                "approved": 0,
+                "pending": 0,
+                "minutes": 0,
+                "hours": 0,
+                "utilization": 0,
+                "level": "Unused"
+            },
+            {
+                "id": 7,
+                "name": "Rooftop Terrace",
+                "note": "",
+                "total": 0,
+                "approved": 0,
+                "pending": 0,
+                "minutes": 0,
+                "hours": 0,
+                "utilization": 0,
+                "level": "Unused"
+            },
+            {
+                "id": 2,
+                "name": "Training Room A",
+                "note": "",
+                "total": 0,
+                "approved": 0,
+                "pending": 0,
+                "minutes": 0,
+                "hours": 0,
+                "utilization": 0,
+                "level": "Unused"
+            }
+        ],
+        "notes": {
+            "busiest": null,
+            "least": null,
+            "none": "Boardroom, Cafeteria Annex, Innovation Lab, Library Meeting Pod, Main Conference Hall, Old Warehouse Hall, Rooftop Terrace and Training Room A."
+        },
+        "legend": "Utilization = occupied hours \/ operating hours in the day. High 60% and above, Moderate 30-59%, Low under 30%."
+    },
+    "activity": {
+        "rows": [],
+        "total": 0,
+        "peak": 0,
+        "summary": [
+            "No approved or pending bookings fall in this day, so there is no activity pattern to report.",
+            "Scheduling conflicts: none detected."
+        ],
+        "overlaps": 0
+    },
+    "attention": {
+        "pending": {
+            "rows": [],
+            "total": 0,
+            "hidden": 0,
+            "over48": 0,
+            "passed": 0,
+            "forApproval": 0,
+            "summary": []
+        },
+        "conflicts": {
+            "rows": [],
+            "total": 0,
+            "confirmed": 0,
+            "hidden": 0,
+            "summary": []
+        },
+        "changes": {
+            "rows": [],
+            "total": 0,
+            "hidden": 0,
+            "summary": []
+        },
+        "other": [],
+        "count": 0
+    },
+    "conclusion": "No booking activity is recorded on 17 December 2026, so no management action is required."
+}

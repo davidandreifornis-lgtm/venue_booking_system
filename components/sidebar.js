@@ -17,6 +17,7 @@ const REVIEWER = [
   { href: 'my-requests.html', label: 'My Bookings', icon: 'user' },
   { href: 'calendar.html', label: 'Calendar', icon: 'cal' },
   { href: 'venue-availability.html', label: 'Venue Availability', icon: 'map' },
+  { href: 'reports.html', label: 'Reports', icon: 'chart' },
   { section: 'Account' },
   { href: 'notifications.html', label: 'Notifications', icon: 'bell' },
 ];
@@ -52,6 +53,7 @@ const NAV = {
     { href: 'booking-form.html', label: 'New Booking', icon: 'plus' },
     { href: 'all-bookings.html', label: 'All Bookings', icon: 'list' },
     { href: 'calendar.html', label: 'Calendar', icon: 'cal' },
+    { href: 'reports.html', label: 'Reports', icon: 'chart' },
     { section: 'Manage' },
     { href: 'venues.html', label: 'Venues', icon: 'map' },
     { href: 'users.html', label: 'Users', icon: 'users' },
